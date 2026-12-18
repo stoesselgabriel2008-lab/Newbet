@@ -210,6 +210,15 @@ class MarketAnalysis(unittest.TestCase):
         self.assertIn("1000-0000-0003", collect.select_codes(self.db, "active"))
         self.db.rollback()
 
+    def test_idea_check(self):
+        out = analyze.check_ideas(self.db, ["tycoon", "Crystal Garden", "licorne"], min_players=200, recent_n=5)
+        lines = {line.split("  ")[0].strip(): line for line in out.splitlines()[3:]}
+        self.assertRegex(lines["tycoon"], r"tycoon\s+20\s+2\s")  # 20 titres au catalogue, dont 2 parmi les 5 plus récents
+        self.assertIn("50.0k MEGA TYCOON 0", lines["tycoon"])
+        self.assertRegex(lines["crystal garden"], r"crystal garden\s+1\s+1\s")
+        self.assertRegex(lines["licorne"], r"licorne\s+0\s+0\s")
+        self.assertIn("—", lines["licorne"])
+
     def test_opportunities_and_prompt(self):
         groups = design.pick_opportunities(self.market, count=2)
         self.assertTrue(groups)

@@ -65,6 +65,14 @@ def cmd_island(args) -> int:
     return 0
 
 
+def cmd_idea(args) -> int:
+    from . import analyze
+
+    db = store.connect(args.db)
+    print(analyze.check_ideas(db, args.words, min_players=args.min_players))
+    return 0
+
+
 def cmd_export(args) -> int:
     from . import history
 
@@ -147,6 +155,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("island", help="fiche détaillée d'une île")
     sp.add_argument("code")
     sp.set_defaults(fn=cmd_island)
+
+    sp = sub.add_parser("idea", help="teste des mots de titre / thèmes : offre, ruée, leaders")
+    sp.add_argument("words", nargs="+", help='mots ou expressions, ex. meteor "red vs blue" tycoon')
+    sp.add_argument("--min-players", type=int, default=200)
+    sp.set_defaults(fn=cmd_idea)
 
     sp = sub.add_parser("export", help="sauvegarde l'historique dans history/ (à versionner)")
     common_history(sp)

@@ -181,7 +181,14 @@ def render(market: Market, top: int = 100) -> str:
         add("")
         add(f"Sur les **{big(g['publiees'])} îles publiées pendant la fenêtre** : {pct(g['atteint_100'])} ont dépassé 100 joueurs sur leur "
             f"meilleur jour, **{pct(g['atteint_1000'], 1)} ont dépassé 1 000** et **{pct(g['atteint_10000'], 1)} ont dépassé 10 000**. "
-            "Par tag (30 publications minimum) :")
+            "Selon l'expérience du créateur (nombre d'îles qu'il a au catalogue) :")
+        add("")
+        add(table(
+            ["Créateur", "Publiées", "≥ 100 joueurs", "≥ 1 000 joueurs", "≥ 10 000 joueurs"],
+            [[f"**{e['createur']}**", str(e["publiees"]), pct(e["atteint_100"]), pct(e["atteint_1000"], 1), pct(e["atteint_10000"], 1)]
+             for e in co.get("par_experience", []) if e["publiees"]]))
+        add("")
+        add("Par tag (30 publications minimum) :")
         add("")
         add(table(
             ["Tag", "Publiées", "≥ 100 joueurs", "≥ 1 000 joueurs", "≥ 10 000 joueurs"],

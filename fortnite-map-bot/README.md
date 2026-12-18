@@ -48,6 +48,12 @@ Fiche d'une île :
 python -m fnbot island 3225-0366-8885
 ```
 
+Tester une idée de thème ou de titre (combien d'îles l'utilisent déjà, ruée en cours, qui en vit) :
+
+```bash
+python -m fnbot idea meteor "steal a" tycoon "red vs blue"
+```
+
 Générer des dossiers de maps à partir des meilleures opportunités du moment :
 
 ```bash

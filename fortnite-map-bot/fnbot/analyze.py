@@ -408,17 +408,19 @@ def build_market(
     term_supply: dict[str, int] = defaultdict(int)
     term_recent: dict[str, int] = defaultdict(int)
     n_recent_seen = 0
-    cohort_rows: list[tuple[list[str], float]] = []  # (tags, meilleur jour en joueurs) des publications récentes
+    cohort_rows: list[tuple[list[str], float, str]] = []  # (tags, meilleur jour en joueurs, créateur) des publications récentes
+    portfolio: dict[str, int] = defaultdict(int)  # créateur -> nombre d'îles au catalogue
     for r in db.execute("SELECT code, title, tags, catalog_pos, creator, last_scanned FROM islands"):
         if r["creator"] == "epic" or not CODE_RE.match(r["code"]):
             continue
+        portfolio[r["creator"]] += 1
         recent = r["catalog_pos"] is not None and r["catalog_pos"] < recent_n
         n_recent_seen += recent
         island_tags = json.loads(r["tags"] or "[]")
         if recent and r["last_scanned"]:
             isl = loaded.get(r["code"])
             best = max((row.get("unique_players") or 0 for row in isl.series.values()), default=0) if isl else 0
-            cohort_rows.append((island_tags, best))
+            cohort_rows.append((island_tags, best, r["creator"]))
         for tag in island_tags:
             tag_supply[tag] += 1
             tag_recent[tag] += recent
@@ -499,27 +501,35 @@ def build_market(
         recent_n=recent_n,
         title_style=_title_style(top, islands[100:]),
         benchmarks=benchmarks,
-        cohort=_cohort(cohort_rows),
+        cohort=_cohort(cohort_rows, portfolio),
     )
 
 
 COHORT_LEVELS = (100, 1000, 10000)  # joueurs uniques sur le meilleur jour
 
 
-def _cohort(rows: list[tuple[list[str], float]]) -> dict:
-    """Que deviennent les îles publiées pendant la fenêtre ? Taux de réussite global et par tag."""
+# Tranches d'expérience : nombre d'îles du créateur au catalogue (celle qu'il vient de publier comprise).
+EXPERIENCE = (("1re île", 1, 1), ("2 à 4 îles", 2, 4), ("5 à 19 îles", 5, 19), ("20 îles et plus", 20, 10**9))
+
+
+def _cohort(rows: list[tuple[list[str], float, str]], portfolio: dict[str, int]) -> dict:
+    """Que deviennent les îles publiées pendant la fenêtre ? Taux de réussite global, par tag et selon l'expérience du créateur."""
 
     def summary(bests: list[float]) -> dict:
         n = len(bests)
         return {"publiees": n} | {f"atteint_{lvl}": sum(b >= lvl for b in bests) / n if n else 0.0 for lvl in COHORT_LEVELS}
 
     by_tag: dict[str, list[float]] = defaultdict(list)
-    for tags, best in rows:
+    for tags, best, _ in rows:
         for tag in tags:
             by_tag[tag].append(best)
     tags = [{"tag": tag} | summary(bests) for tag, bests in by_tag.items() if len(bests) >= 30]
     tags.sort(key=lambda t: (-t["atteint_1000"], -t["publiees"]))
-    return {"global": summary([b for _, b in rows]), "par_tag": tags}
+    experience = [
+        {"createur": label} | summary([best for _, best, creator in rows if lo <= portfolio.get(creator, 1) <= hi])
+        for label, lo, hi in EXPERIENCE
+    ]
+    return {"global": summary([b for _, b, _ in rows]), "par_tag": tags, "par_experience": experience}
 
 
 def estimate_recent_n(db: sqlite3.Connection, window: list[str]) -> int:
@@ -620,5 +630,56 @@ def describe_island(db: sqlite3.Connection, code: str) -> str:
             f"{m['day']:<12}{fmt(m['unique_players']):>10}{fmt(m['minutes_played']):>12}"
             f"{fmt(m['avg_minutes'], '{:.1f}'):>11}{fmt(m['peak_ccu']):>9}{fmt(m['favorites']):>9}"
             f"{fmt(m['d1'], '{:.2f}'):>6}{fmt(m['d7'], '{:.2f}'):>6}"
+        )
+    return "\n".join(lines)
+
+
+def check_ideas(db: sqlite3.Connection, words: list[str], min_players: int = 200, recent_n: int | None = None) -> str:
+    """Pour chaque mot : combien d'îles l'utilisent déjà, combien viennent d'être publiées, et qui en vit.
+
+    Sert à tester une idée de thème ou de titre avant de construire : un mot absent
+    du catalogue est un terrain vierge (ou sans demande) ; un mot très publié
+    récemment avec un leader écrasant est une ruée déjà jouée.
+    """
+    window = _complete_days(db, 7)
+    recent_n = recent_n or estimate_recent_n(db, window)
+    wanted = [" ".join(tokenize(w)) for w in words]
+    wanted = [w for w in wanted if w]
+    supply = dict.fromkeys(wanted, 0)
+    recent = dict.fromkeys(wanted, 0)
+    holders: dict[str, list[tuple[str, str]]] = {w: [] for w in wanted}
+    catalog = n_recent = 0
+    for r in db.execute("SELECT code, title, catalog_pos FROM islands"):
+        catalog += 1
+        is_recent = r["catalog_pos"] is not None and r["catalog_pos"] < recent_n
+        n_recent += is_recent
+        toks = tokenize(r["title"] or "")
+        padded = f" {' '.join(toks)} "
+        for w in wanted:
+            if f" {w} " in padded:
+                supply[w] += 1
+                recent[w] += is_recent
+                holders[w].append((r["code"], r["title"]))
+    stats: dict[str, tuple[float, float]] = {}
+    if window:
+        for r in db.execute(
+            """
+            SELECT m.code, AVG(m.unique_players) p, AVG(m.minutes_played) mn FROM metrics_daily m JOIN islands i USING(code)
+            WHERE m.day BETWEEN ? AND ? AND m.day < i.last_scanned GROUP BY m.code
+            """,
+            (window[0], window[-1]),
+        ):
+            stats[r["code"]] = (r["p"] or 0, r["mn"] or 0)
+    lines = [
+        f"Catalogue : {catalog} îles · « récent » = les {recent_n} dernières publications · actif = ≥ {min_players} joueurs/jour",
+        "",
+        f"{'mot':<18}{'offre':>7}{'récent':>8}{'ruée':>7}{'actives':>9}{'minutes/j':>11}   leaders (joueurs/jour)",
+    ]
+    for w in wanted:
+        active = sorted(((stats[c][0], stats[c][1], t) for c, t in holders[w] if stats.get(c, (0, 0))[0] >= min_players), reverse=True)
+        rush = (recent[w] / n_recent) / (supply[w] / catalog) if supply[w] and n_recent else 0.0
+        leaders = " | ".join(f"{p / 1000:.1f}k {t[:28]}" for p, _, t in active[:3]) or "—"
+        lines.append(
+            f"{w:<18}{supply[w]:>7}{recent[w]:>8}{'×' + format(rush, '.1f'):>7}{len(active):>9}{sum(m for _, m, _ in active):>11.0f}   {leaders}"
         )
     return "\n".join(lines)
