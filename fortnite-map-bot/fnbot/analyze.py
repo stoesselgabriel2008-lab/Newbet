@@ -212,6 +212,10 @@ def _mean(vals) -> float | None:
     return sum(vals) / len(vals) if vals else None
 
 
+def _round(v: float | None, digits: int = 3) -> float | None:
+    return None if v is None else round(v, digits)
+
+
 def _pct_rank(values: list[float]) -> dict[int, float]:
     """Indice -> rang percentile (0..1)."""
     order = sorted(range(len(values)), key=lambda k: values[k])
@@ -597,7 +601,7 @@ def _cohort(rows: list[tuple[list[str], float, str, str]], portfolio: dict[str, 
 
     def summary(bests: list[float]) -> dict:
         n = len(bests)
-        return {"publiees": n} | {f"atteint_{lvl}": sum(b >= lvl for b in bests) / n if n else 0.0 for lvl in COHORT_LEVELS}
+        return {"publiees": n} | {f"atteint_{lvl}": round(sum(b >= lvl for b in bests) / n, 4) if n else 0.0 for lvl in COHORT_LEVELS}
 
     by_tag: dict[str, list[float]] = defaultdict(list)
     by_genre: dict[str, list[float]] = defaultdict(list)
@@ -682,8 +686,8 @@ def _benchmarks(islands: list[Island]) -> dict:
             "mediane_joueurs_jour": round(med([i.players for i in group])),
             "mediane_pic_ccu": round(med([i.peak_ccu for i in group])),
             "mediane_minutes_par_joueur": round(med([i.avg_minutes for i in group]), 1),
-            "mediane_j1": med([i.d1 for i in group]),
-            "mediane_j7": med([i.d7 for i in group]),
+            "mediane_j1": _round(med([i.d1 for i in group])),
+            "mediane_j7": _round(med([i.d7 for i in group])),
             "mediane_favoris_pour_1000": round(med([i.fav_rate for i in group]), 1),
         }
 

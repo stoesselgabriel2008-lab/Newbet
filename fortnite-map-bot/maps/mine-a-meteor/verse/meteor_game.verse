@@ -1,4 +1,5 @@
-# meteor_game.verse — boucle de jeu : météorites, minage, vente, améliorations, pluies, parcelles.
+# meteor_game.verse — boucle de jeu : météorites, minage, vente, collection et revenus,
+# améliorations, renaissance, pluies de météores, bases des joueurs.
 #
 # ⚠️ Écrit sans compilateur : attendez-vous à corriger quelques erreurs dans UEFN.
 # Les noms d'événements et de fonctions des devices ont été vérifiés dans la référence
@@ -68,9 +69,11 @@ plot_state := class:
 player_session := class:
     var Bag:int = 0          # minerai transporté
     var BagValue:int = 0     # valeur de ce minerai avant multiplicateurs
+    var Vault:float = 0.0    # revenus de la collection en attente dans le coffre de la base
     var PlotIndex:int = -1
     CoinsText:text_block = text_block{DefaultTextColor := NamedColors.White}
     BagText:text_block = text_block{DefaultTextColor := NamedColors.White}
+    VaultText:text_block = text_block{DefaultTextColor := NamedColors.White}
     EventText:text_block = text_block{DefaultTextColor := NamedColors.Yellow}
 
 upgrade_kind := enum{Pick, Bag, Luck, Refinery}
@@ -117,6 +120,12 @@ meteor_game<public> := class(creative_device):
     @editable FallSeconds:float = 2.0
     # Récompense quotidienne de base (multipliée par la série, jusqu'à x7).
     @editable DailyBaseReward:int = 250
+    # Le coffre de la base se remplit tant qu'on joue, jusqu'à ce nombre de minutes de revenus :
+    # il faut repasser à sa base pour le vider (c'est voulu : ça rythme la session).
+    @editable VaultMinutes:float = 30.0
+    # Gains hors ligne : part du revenu normal, et durée maximale prise en compte (en heures).
+    @editable OfflineRate:float = 0.25
+    @editable OfflineMaxHours:float = 4.0
 
     var States:[]site_state = array{}
     var PlotStates:[]plot_state = array{}
@@ -147,6 +156,7 @@ meteor_game<public> := class(creative_device):
         Playspace.PlayerRemovedEvent().Subscribe(OnPlayerRemoved)
         spawn{MeteorLoop()}
         spawn{ShowerLoop()}
+        spawn{IncomeLoop()}
 
     # ------------------------------------------------------------ joueurs
 
@@ -161,6 +171,7 @@ meteor_game<public> := class(creative_device):
             Plot.Arrival.Teleport(Player)
             Plot.Sign.SetText(Msg("Base de mineur n° {Session.PlotIndex + 1}"))
         AddHud(Player, Session)
+        GiveOfflineIncome(Player, Session)
         GiveDailyReward(Player)
         Refresh(Player)
         # La toute première météorite tombe vite : le joueur doit comprendre le jeu en 30 secondes.
@@ -182,6 +193,42 @@ meteor_game<public> := class(creative_device):
     WelcomeMeteor()<suspends>:void =
         Sleep(4.0)
         SpawnRandomMeteor(0, 0)
+
+    # « Ton coffre s'est rempli pendant ton absence » : la première raison de revenir le lendemain.
+    GiveOfflineIncome(Player:player, Session:player_session):void =
+        Save := GetSave(Player)
+        Now := NowSeconds()
+        Rate := IncomePerMinute(Save.CoreCounts) * RebirthMultiplier(Save.Rebirths)
+        if (Save.LastSeen > 0, Rate > 0.0):
+            # « x 1.0 » convertit l'entier en nombre à virgule avant la division.
+            AwayMinutes := Min((Now - Save.LastSeen) * 1.0 / 60.0, OfflineMaxHours * 60.0)
+            Earned := AwayMinutes * Rate * OfflineRate
+            if (Earned >= 1.0):
+                set Session.Vault += Earned
+                Notify(Player, "Pendant ton absence, ta collection a rapporté {Short(ToCoins(Earned))} pièces. Passe à ta base !")
+        Stamped := meteor_save:
+            MakeMeteorSave<constructor>(Save)
+            LastSeen := Now
+        PutSave(Player, Stamped)
+
+    # Toutes les 10 secondes, la collection de chaque joueur présent remplit son coffre.
+    IncomeLoop()<suspends>:void =
+        var Tick:int = 0
+        loop:
+            Sleep(10.0)
+            set Tick += 1
+            for (Player -> Session : Sessions):
+                Save := GetSave(Player)
+                Rate := IncomePerMinute(Save.CoreCounts) * RebirthMultiplier(Save.Rebirths)
+                # Plafonné à VaultMinutes de revenus, sans jamais rogner ce qui y est déjà (gains hors ligne).
+                set Session.Vault = Max(Session.Vault, Min(Session.Vault + Rate / 6.0, Rate * VaultMinutes))
+                Session.VaultText.SetText(Msg("Coffre : {Short(ToCoins(Session.Vault))}   (+{Short(ToCoins(Rate))}/min)"))
+                # Une fois par minute, on note l'heure : c'est la base du calcul des gains hors ligne.
+                if (Mod[Tick, 6] = 0):
+                    Stamped := meteor_save:
+                        MakeMeteorSave<constructor>(Save)
+                        LastSeen := NowSeconds()
+                    PutSave(Player, Stamped)
 
     GiveDailyReward(Player:player):void =
         Save := GetSave(Player)
@@ -257,11 +304,15 @@ meteor_game<public> := class(creative_device):
             Site.Rock.HideProps()
             Site.ImpactVfx.Restart()
             Save := GetSave(Player)
+            # Variante du cœur : 0 normal, 1 radiant, 2 prismatique (dix fois plus rare que radiant).
+            Roll := GetRandomFloat(0.0, 100.0)
+            Chance := RadiantChance(Save.LuckLevel)
+            Variant:int = if (Roll < Chance / 10.0) then 2 else if (Roll < Chance) then 1 else 0
+            CoreId := CoreIdOf(State.Tier, Variant)
             # En Verse une comparaison réussit ou échoue : on la convertit en logic avec if/then/else.
-            Radiant:logic = if (GetRandomFloat(0.0, 100.0) < RadiantChance(Save.LuckLevel)) then true else false
-            CoreId := if (Radiant?) then State.Tier + MeteorTiers else State.Tier
             IsNew:logic = if (Count := Save.CoreCounts[CoreId], Count > 0) then false else true
-            Bonus := ToCoins(CoreBonus(State.Tier) * RebirthMultiplier(Save.Rebirths) * (if (Radiant?) then 5.0 else 1.0))
+            VariantBonus:float = if (Variant = 2) then 25.0 else if (Variant = 1) then 5.0 else 1.0
+            Bonus := ToCoins(CoreBonus(State.Tier) * RebirthMultiplier(Save.Rebirths) * VariantBonus)
             NewSave := meteor_save:
                 MakeMeteorSave<constructor>(Save)
                 Coins := Save.Coins + Bonus
@@ -272,8 +323,8 @@ meteor_game<public> := class(creative_device):
                 Notify(Player, "NOUVEAU au codex : {CoreName(CoreId)} ! +{Short(Bonus)}")
             else:
                 Notify(Player, "{CoreName(CoreId)} +{Short(Bonus)}")
-            # Les paliers rares sont annoncés à tout le serveur : ça donne envie aux autres.
-            if (State.Tier >= 4):
+            # Les trouvailles rares sont annoncées à tout le serveur : ça donne envie aux autres.
+            if (State.Tier >= 5 or Variant = 2):
                 Toast.Show(Msg("Un joueur vient de briser une météorite rarissime !"), ?DisplayTime := 4.0)  # À VÉRIFIER : surcharge « tous les joueurs »
 
     # ------------------------------------------------------------ pluie de météores
@@ -292,7 +343,7 @@ meteor_game<public> := class(creative_device):
             Toast.Show(Msg("PLUIE DE MÉTÉORES ! Tous au cratère !"), ?DisplayTime := 5.0)
             var Left:int = ShowerDuration
             # Une météorite garantie de haut palier ouvre la pluie : tout le monde converge.
-            SpawnRandomMeteor(4, 0)
+            SpawnRandomMeteor(5, 0)
             loop:
                 if (Left <= 0):
                     break
@@ -304,22 +355,24 @@ meteor_game<public> := class(creative_device):
 
     # ------------------------------------------------------------ vente, améliorations, renaissance
 
-    # Seul le propriétaire vend dans sa raffinerie.
+    # Entrer dans sa raffinerie vend le sac et vide le coffre. Seul le propriétaire y a droit.
     SellBag(Agent:agent, PlotIndex:int):void =
         if (Player := player[Agent], Session := Sessions[Player]):
             if (Session.PlotIndex <> PlotIndex):
                 Notify(Player, "Ce n'est pas ta base : ta raffinerie est la n° {Session.PlotIndex + 1}.")
-            else if (Session.Bag > 0):
+            else if (Session.Bag > 0 or Session.Vault >= 1.0):
                 Save := GetSave(Player)
-                Payout := ToCoins(Session.BagValue * RefineryMultiplier(Save.RefineryLevel) * RebirthMultiplier(Save.Rebirths))
+                Sold := ToCoins(Session.BagValue * RefineryMultiplier(Save.RefineryLevel) * RebirthMultiplier(Save.Rebirths))
+                Collected := ToCoins(Session.Vault)
                 set Session.Bag = 0
                 set Session.BagValue = 0
+                set Session.Vault = 0.0
                 NewSave := meteor_save:
                     MakeMeteorSave<constructor>(Save)
-                    Coins := Save.Coins + Payout
-                    TotalEarned := Save.TotalEarned + Payout
+                    Coins := Save.Coins + Sold + Collected
+                    TotalEarned := Save.TotalEarned + Sold + Collected
                 PutSave(Player, NewSave)
-                Notify(Player, "Vendu : +{Short(Payout)} pièces")
+                Notify(Player, "Minerai : +{Short(Sold)}   Coffre : +{Short(Collected)}")
                 Refresh(Player)
 
     BuyUpgrade(Agent:agent, PlotIndex:int, Kind:upgrade_kind):void =
@@ -377,14 +430,15 @@ meteor_game<public> := class(creative_device):
 
     # ------------------------------------------------------------ affichage
 
-    # Trois lignes de texte en haut à gauche de l'écran.
+    # Quatre lignes de texte en haut à gauche de l'écran.
     AddHud(Player:player, Session:player_session):void =
         if (PlayerUI := GetPlayerUI[Player]):
             Hud := canvas:
                 Slots := array:
                     HudLine(0, Session.CoinsText)
                     HudLine(1, Session.BagText)
-                    HudLine(2, Session.EventText)
+                    HudLine(2, Session.VaultText)
+                    HudLine(3, Session.EventText)
             PlayerUI.AddWidget(Hud)
 
     HudLine(Row:int, Content:widget):canvas_slot =
@@ -400,7 +454,9 @@ meteor_game<public> := class(creative_device):
         if (Session := Sessions[Player]):
             Save := GetSave(Player)
             Session.CoinsText.SetText(Msg("Pièces : {Short(Save.Coins)}   Renaissances : {Save.Rebirths}"))
-            Session.BagText.SetText(Msg("Sac : {Session.Bag}/{BagCapacity(Save.BagLevel)}   Codex : {CodexFound(Save.CoreCounts)}/{MeteorTiers * 2}"))
+            Session.BagText.SetText(Msg("Sac : {Session.Bag}/{BagCapacity(Save.BagLevel)}   Collection : {CodexFound(Save.CoreCounts)}/{MeteorTiers * CoreVariants}"))
+            Rate := IncomePerMinute(Save.CoreCounts) * RebirthMultiplier(Save.Rebirths)
+            Session.VaultText.SetText(Msg("Coffre : {Short(ToCoins(Session.Vault))}   (+{Short(ToCoins(Rate))}/min)"))
             if (Plot := Plots[Session.PlotIndex]):
                 Labels:[]string = array{
                     "Pioche niv. {Save.PickLevel + 1} — {Short(PickCost(Save.PickLevel))}",
@@ -412,11 +468,12 @@ meteor_game<public> := class(creative_device):
                 Plot.RebirthButton.SetInteractionText(Msg("Renaissance — {Short(RebirthCost(Save.Rebirths))}"))
                 # La base grandit à vue d'œil : c'est ce que le joueur montre aux autres.
                 Levels := Save.PickLevel + Save.BagLevel + Save.LuckLevel + Save.RefineryLevel
-                if (Levels >= 6 or Save.Rebirths >= 1):
+                Found := CodexFound(Save.CoreCounts)
+                if (Levels >= 6 or Found >= 4):
                     ShowAll(Plot.Tier1Props)
-                if (Levels >= 18 or Save.Rebirths >= 1):
+                if (Levels >= 18 or Found >= 10):
                     ShowAll(Plot.Tier2Props)
-                if (Save.Rebirths >= 1):
+                if (Save.Rebirths >= 1 or Found >= 16):
                     ShowAll(Plot.Tier3Props)
 
     RefreshEventText(Text:string):void =

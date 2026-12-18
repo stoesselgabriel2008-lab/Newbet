@@ -104,6 +104,10 @@ Attention : si Claude Code vous prévient que sa propre session `/login` expire 
 
 Le générateur utilise `claude-opus-5-5` avec réflexion adaptative, en streaming. Le repli côté serveur est activé (`fallbacks="default"`) : si un filtre de sécurité décline une requête, l'API la relance sur un modèle de repli. Chaque dossier consomme des tokens payants, de l'ordre d'un dollar (estimation, selon la longueur). `--model` permet de changer de modèle.
 
+## Première map conçue avec le bot
+
+[`maps/mine-a-meteor/`](maps/mine-a-meteor/DOSSIER.md) : un simulateur de minage de météorites, choisi d'après le rapport du 11 au 17 décembre 2026. Le dossier explique le choix chiffres à l'appui, détaille la boucle de jeu, l'économie, le plan de construction UEFN et le lancement ; le dossier `verse/` contient le code des systèmes de jeu (non compilé, à valider dans UEFN).
+
 ## Lire le rapport
 
 | Section | Ce qu'elle dit | Comment s'en servir |
