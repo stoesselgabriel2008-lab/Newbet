@@ -33,8 +33,25 @@ CREATE TABLE IF NOT EXISTS islands (
     first_seen   TEXT,            -- 1re fois vue dans le catalogue (date UTC)
     last_seen    TEXT,            -- dernière synchro du catalogue où elle était présente
     last_scanned TEXT,            -- dernier relevé de métriques (date UTC)
-    catalog_pos  INTEGER          -- rang dans le catalogue : 0 = île la plus récente
+    catalog_pos  INTEGER,         -- rang dans le catalogue : 0 = île la plus récente
+    genre        TEXT,            -- genre officiel (slug) d'après les classements d'Epic
+    genre_rank   INTEGER          -- rang dans ce genre au dernier instantané
 );
+CREATE TABLE IF NOT EXISTS genres (
+    slug     TEXT PRIMARY KEY,
+    name     TEXT,
+    total    INTEGER,             -- îles classées dans le genre
+    snapshot TEXT                 -- instantané du dernier classement lu
+);
+-- Historique des classements : un instantané par jour, limité au haut de chaque genre.
+CREATE TABLE IF NOT EXISTS genre_ranks (
+    slug TEXT NOT NULL,
+    day  TEXT NOT NULL,
+    code TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    PRIMARY KEY (slug, day, code)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_genre_ranks_code ON genre_ranks(code);
 CREATE TABLE IF NOT EXISTS metrics_daily (
     code            TEXT NOT NULL,
     day             TEXT NOT NULL,
@@ -67,6 +84,11 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
     db.executescript(SCHEMA)
+    # Bases créées avant l'ajout des genres : on complète la table.
+    have = {r[1] for r in db.execute("PRAGMA table_info(islands)")}
+    for col, kind in (("genre", "TEXT"), ("genre_rank", "INTEGER")):
+        if col not in have:
+            db.execute(f"ALTER TABLE islands ADD COLUMN {col} {kind}")
     return db
 
 

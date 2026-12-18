@@ -21,13 +21,18 @@ def cmd_sync(args) -> int:
 def cmd_scan(args) -> int:
     db = store.connect(args.db)
     client = EpicClient(rate=args.rate)
-    if not store.get_meta(db, "catalog_synced") or args.sync:
+    today = store.today_utc()
+    if store.get_meta(db, "catalog_synced") != today or args.sync:
         collect.sync_catalog(db, client)
-    codes = collect.select_codes(db, args.mode, args.dormant_budget)
+    if args.mode == "top" and (store.get_meta(db, "rankings_synced") != today or args.sync):
+        collect.sync_rankings(db, client)
+    codes = collect.select_codes(db, args.mode, args.recent)
     if args.limit:
         codes = codes[: args.limit]
     collect.log(f"{len(codes)} îles à relever (mode {args.mode})")
     stats = collect.scan_metrics(db, client, codes, max_seconds=args.max_minutes * 60 if args.max_minutes else None)
+    store.set_meta(db, "scan_state", f"{today}|{args.mode}|{stats['remaining'] + stats['failed']}")
+    db.commit()
     collect.log(f"terminé : {stats}")
     return 0
 
@@ -93,16 +98,16 @@ def cmd_restore(args) -> int:
 
 
 def cmd_run(args) -> int:
-    """Routine quotidienne : (restauration) + catalogue + îles actives + rapport + sauvegarde."""
+    """Routine quotidienne : (restauration) + catalogue + classements + relevé ciblé + rapport + sauvegarde."""
     from . import history
 
     db = store.connect(args.db)
-    collect.sync_catalog(db, EpicClient(rate=args.rate))
     hist = Path(args.history)
-    if not db.execute("SELECT 1 FROM metrics_daily LIMIT 1").fetchone() and any(hist.glob("*.csv.gz")):
-        history.restore(db, hist)  # base vide (machine neuve) : on repart de l'historique versionné
+    empty = not db.execute("SELECT 1 FROM metrics_daily LIMIT 1").fetchone()
     db.close()
-    args.sync, args.mode, args.limit = False, "active", None
+    args.sync, args.mode, args.limit = False, "top", None
+    if empty and any(hist.glob("*.csv.gz")):
+        cmd_restore(args)  # base vide (machine neuve) : on repart de l'historique versionné
     cmd_scan(args)
     code = cmd_report(args)
     cmd_export(args)
@@ -116,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def common_scan(sp):
         sp.add_argument("--rate", type=float, default=20.0, help="requêtes par seconde (défaut 20)")
-        sp.add_argument("--dormant-budget", type=int, default=30000, help="îles dormantes re-vérifiées par passage")
+        sp.add_argument("--recent", type=int, default=collect.RECENT_DEFAULT, help="dernières publications toujours relevées")
         sp.add_argument("--max-minutes", type=float, default=None, help="arrêt propre après N minutes")
 
     def common_history(sp):
@@ -134,8 +139,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("scan", help="relève les métriques")
     common_scan(sp)
-    sp.add_argument("--mode", choices=["full", "active"], default="active")
-    sp.add_argument("--sync", action="store_true", help="resynchronise le catalogue avant")
+    sp.add_argument("--mode", choices=["top", "full"], default="top",
+                    help="top : haut des classements + nouveautés (≈30 min) ; full : tout le catalogue (plusieurs heures)")
+    sp.add_argument("--sync", action="store_true", help="resynchronise catalogue et classements même s'ils sont du jour")
     sp.add_argument("--limit", type=int, default=None)
     sp.set_defaults(fn=cmd_scan)
 
@@ -170,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--rate", type=float, default=20.0)
     sp.set_defaults(fn=cmd_restore)
 
-    sp = sub.add_parser("run", help="routine quotidienne : sync + scan actif + rapport + sauvegarde")
+    sp = sub.add_parser("run", help="routine quotidienne : sync + relevé ciblé + rapport + sauvegarde")
     common_scan(sp)
     common_report(sp)
     common_history(sp)

@@ -79,6 +79,9 @@ class Island:
     category: str
     tags: list[str]
     catalog_pos: int
+    genre: str = ""  # genre officiel (slug)
+    genre_rank: int | None = None  # rang dans le genre au dernier classement
+    rank_then: int | None = None  # rang dans le genre au début de la fenêtre (None = hors du haut du classement)
     series: dict[str, dict] = field(default_factory=dict)  # jour -> métriques
     first_day: str | None = None  # 1er jour avec des données (toutes dates confondues)
     # agrégats sur la fenêtre
@@ -109,6 +112,8 @@ class Island:
             "titre": self.title,
             "createur": self.creator,
             "tags": self.tags,
+            "genre": self.genre,
+            "rang_dans_le_genre": self.genre_rank,
             "rang": self.rank,
             "joueurs_jour": round(self.players),
             "minutes_jour": round(self.minutes),
@@ -127,6 +132,8 @@ class GroupStat:
     """Statistiques d'un groupe d'îles (un tag ou un mot-clé de titre)."""
 
     name: str
+    kind: str = "tag"  # genre | tag | pair | mot
+    key: str = ""  # identifiant technique (slug du genre, sinon = name)
     supply: int = 0  # îles du catalogue entier portant ce tag / mot
     recent_supply: int = 0  # dont publiées récemment
     pub_lift: float = 0.0  # sur-représentation dans les publications récentes
@@ -137,6 +144,7 @@ class GroupStat:
     top1_share: float = 0.0
     top5_share: float = 0.0
     depth10: float = 0.0  # minutes/jour de la 10e île du groupe
+    depth100: float = 0.0  # minutes/jour de la 100e île du groupe
     median_minutes: float = 0.0
     d1: float | None = None
     d7: float | None = None
@@ -149,6 +157,15 @@ class GroupStat:
     parts: dict[str, float] = field(default_factory=dict)
 
 
+def belongs(isl: Island, group: GroupStat) -> bool:
+    """L'île fait-elle partie de ce groupe (genre officiel, tag, paire de tags ou mot de titre) ?"""
+    if group.kind == "genre":
+        return isl.genre == group.key
+    if group.kind == "mot":
+        return group.name in terms_of(isl.title)
+    return set(group.name.split(" + ")) <= set(isl.tags)
+
+
 @dataclass
 class Market:
     window: list[str]
@@ -158,13 +175,27 @@ class Market:
     epic: list[Island]
     total_minutes: float
     total_players: float
+    genres: list[GroupStat]  # genres officiels d'Epic
+    genre_names: dict[str, str]
     tags: list[GroupStat]
     tag_pairs: list[GroupStat]
     keywords: list[GroupStat]
     recent_n: int
     title_style: dict
     benchmarks: dict
+    min_players: int = 200
     cohort: dict = field(default_factory=dict)  # taux de réussite des îles publiées pendant la fenêtre
+    scan_note: str = ""  # avertissement si le relevé du jour est incomplet
+
+    @property
+    def climbers(self) -> list[Island]:
+        """Îles installées qui ont le plus grimpé dans le classement officiel de leur genre."""
+        pool = [
+            i for i in self.islands
+            if not i.is_new and i.players >= 1000 and i.genre_rank and i.genre_rank <= 150
+            and (i.rank_then or 1001) >= 2 * i.genre_rank + 20
+        ]
+        return sorted(pool, key=lambda i: -((i.rank_then or 1001) / i.genre_rank))
 
     @property
     def newcomers(self) -> list[Island]:
@@ -205,7 +236,7 @@ def load_islands(db: sqlite3.Connection, window: list[str]) -> dict[str, Island]
         return islands
     rows = db.execute(
         """
-        SELECT i.code, i.title, i.creator, i.created_in, i.category, i.tags, i.catalog_pos, m.*
+        SELECT i.code, i.title, i.creator, i.created_in, i.category, i.tags, i.catalog_pos, i.genre, i.genre_rank, m.*
         FROM metrics_daily m JOIN islands i USING(code)
         WHERE m.day BETWEEN ? AND ? AND m.day < i.last_scanned
         """,
@@ -222,11 +253,21 @@ def load_islands(db: sqlite3.Connection, window: list[str]) -> dict[str, Island]
                 category=r["category"] or "",
                 tags=json.loads(r["tags"] or "[]"),
                 catalog_pos=r["catalog_pos"] if r["catalog_pos"] is not None else 10**9,
+                genre=r["genre"] or "",
+                genre_rank=r["genre_rank"],
             )
         isl.series[r["day"]] = dict(r)
     for r in db.execute("SELECT code, MIN(day) FROM metrics_daily GROUP BY code"):
         if r[0] in islands:
             islands[r[0]].first_day = r[1]
+    # Rang dans le genre au début de la fenêtre (classements historisés).
+    oldest = db.execute("SELECT MIN(day) FROM genre_ranks WHERE day >= ?", (window[0],)).fetchone()[0]
+    newest = db.execute("SELECT MAX(day) FROM genre_ranks").fetchone()[0]
+    if oldest and newest and oldest < newest:
+        for r in db.execute("SELECT code, slug, rank FROM genre_ranks WHERE day = ?", (oldest,)):
+            isl = islands.get(r["code"])
+            if isl and isl.genre == r["slug"]:
+                isl.rank_then = r["rank"]
     return islands
 
 
@@ -288,6 +329,7 @@ def _group_stats(
         g.top5_share = sum(i.minutes for i in members[:5]) / g.minutes
         g.avg_minutes = g.minutes / g.players if g.players else 0.0
     g.depth10 = members[9].minutes if len(members) >= 10 else 0.0
+    g.depth100 = members[99].minutes if len(members) >= 100 else 0.0
     g.median_minutes = statistics.median(i.minutes for i in members) if members else 0.0
 
     def weighted(attr):
@@ -408,19 +450,22 @@ def build_market(
     term_supply: dict[str, int] = defaultdict(int)
     term_recent: dict[str, int] = defaultdict(int)
     n_recent_seen = 0
-    cohort_rows: list[tuple[list[str], float, str]] = []  # (tags, meilleur jour en joueurs, créateur) des publications récentes
+    genre_recent: dict[str, int] = defaultdict(int)
+    cohort_rows: list[tuple[list[str], float, str, str]] = []  # (tags, meilleur jour en joueurs, créateur, genre) des publications récentes
     portfolio: dict[str, int] = defaultdict(int)  # créateur -> nombre d'îles au catalogue
-    for r in db.execute("SELECT code, title, tags, catalog_pos, creator, last_scanned FROM islands"):
+    for r in db.execute("SELECT code, title, tags, catalog_pos, creator, last_scanned, genre FROM islands"):
         if r["creator"] == "epic" or not CODE_RE.match(r["code"]):
             continue
         portfolio[r["creator"]] += 1
         recent = r["catalog_pos"] is not None and r["catalog_pos"] < recent_n
         n_recent_seen += recent
+        if recent and r["genre"]:
+            genre_recent[r["genre"]] += 1
         island_tags = json.loads(r["tags"] or "[]")
         if recent and r["last_scanned"]:
             isl = loaded.get(r["code"])
             best = max((row.get("unique_players") or 0 for row in isl.series.values()), default=0) if isl else 0
-            cohort_rows.append((island_tags, best, r["creator"]))
+            cohort_rows.append((island_tags, best, r["creator"], r["genre"] or ""))
         for tag in island_tags:
             tag_supply[tag] += 1
             tag_recent[tag] += recent
@@ -436,7 +481,27 @@ def build_market(
             return 0.0
         return (recent_count / n_recent_seen) / (supply / catalog_size)
 
-    # --- genres (tags officiels Epic) ---
+    # --- genres officiels (les 13 classements d'Epic) ---
+    genre_names: dict[str, str] = {}
+    genre_totals: dict[str, int] = {}
+    for r in db.execute("SELECT slug, name, total FROM genres"):
+        genre_names[r["slug"]] = r["name"] or r["slug"]
+        genre_totals[r["slug"]] = r["total"] or 0
+    by_genre: dict[str, list[Island]] = defaultdict(list)
+    for isl in islands:
+        if isl.genre:
+            by_genre[isl.genre].append(isl)
+    genres = []
+    for slug, members in by_genre.items():
+        g = _group_stats(genre_names.get(slug, slug), members, total_minutes, window, market_minutes)
+        g.kind, g.key = "genre", slug
+        g.supply, g.recent_supply = genre_totals.get(slug, len(members)), genre_recent[slug]
+        g.pub_lift = lift(g.recent_supply, g.supply)
+        genres.append(g)
+    _score_groups(genres)
+    genres.sort(key=lambda g: -g.score)
+
+    # --- tags choisis par les créateurs ---
     by_tag: dict[str, list[Island]] = defaultdict(list)
     for isl in islands:
         for tag in isl.tags:
@@ -462,6 +527,7 @@ def build_market(
         if len(members) < MIN_GROUP:
             continue
         g = _group_stats(pair, members, total_minutes, window, market_minutes)
+        g.kind = "pair"
         g.supply, g.recent_supply = pair_supply[pair], pair_recent[pair]
         g.pub_lift = lift(g.recent_supply, g.supply)
         tag_pairs.append(g)
@@ -478,6 +544,7 @@ def build_market(
         if len(members) < 4:
             continue
         g = _group_stats(term, members, total_minutes, window, market_minutes)
+        g.kind = "mot"
         g.supply, g.recent_supply = term_supply[term], term_recent[term]
         g.pub_lift = lift(g.recent_supply, g.supply)
         keywords.append(g)
@@ -495,13 +562,17 @@ def build_market(
         epic=epic,
         total_minutes=total_minutes,
         total_players=total_players,
+        genres=genres,
+        genre_names=genre_names,
         tags=tags,
         tag_pairs=tag_pairs,
         keywords=keywords,
         recent_n=recent_n,
         title_style=_title_style(top, islands[100:]),
         benchmarks=benchmarks,
-        cohort=_cohort(cohort_rows, portfolio),
+        min_players=min_players,
+        cohort=_cohort(cohort_rows, portfolio, genre_names),
+        scan_note=_scan_note(db),
     )
 
 
@@ -512,7 +583,16 @@ COHORT_LEVELS = (100, 1000, 10000)  # joueurs uniques sur le meilleur jour
 EXPERIENCE = (("1re île", 1, 1), ("2 à 4 îles", 2, 4), ("5 à 19 îles", 5, 19), ("20 îles et plus", 20, 10**9))
 
 
-def _cohort(rows: list[tuple[list[str], float, str]], portfolio: dict[str, int]) -> dict:
+def _scan_note(db: sqlite3.Connection) -> str:
+    """Signale un relevé du jour interrompu avant la fin."""
+    state = (db.execute("SELECT value FROM meta WHERE key='scan_state'").fetchone() or [""])[0]
+    parts = state.split("|")
+    if len(parts) == 3 and parts[2].isdigit() and int(parts[2]) > 0:
+        return f"Relevé du {parts[0]} incomplet : {parts[2]} îles restaient à relever (relancez `python -m fnbot scan`)."
+    return ""
+
+
+def _cohort(rows: list[tuple[list[str], float, str, str]], portfolio: dict[str, int], genre_names: dict[str, str]) -> dict:
     """Que deviennent les îles publiées pendant la fenêtre ? Taux de réussite global, par tag et selon l'expérience du créateur."""
 
     def summary(bests: list[float]) -> dict:
@@ -520,16 +600,21 @@ def _cohort(rows: list[tuple[list[str], float, str]], portfolio: dict[str, int])
         return {"publiees": n} | {f"atteint_{lvl}": sum(b >= lvl for b in bests) / n if n else 0.0 for lvl in COHORT_LEVELS}
 
     by_tag: dict[str, list[float]] = defaultdict(list)
-    for tags, best, _ in rows:
+    by_genre: dict[str, list[float]] = defaultdict(list)
+    for tags, best, _, genre in rows:
         for tag in tags:
             by_tag[tag].append(best)
+        if genre:
+            by_genre[genre].append(best)
     tags = [{"tag": tag} | summary(bests) for tag, bests in by_tag.items() if len(bests) >= 30]
     tags.sort(key=lambda t: (-t["atteint_1000"], -t["publiees"]))
     experience = [
-        {"createur": label} | summary([best for _, best, creator in rows if lo <= portfolio.get(creator, 1) <= hi])
+        {"createur": label} | summary([best for _, best, creator, _ in rows if lo <= portfolio.get(creator, 1) <= hi])
         for label, lo, hi in EXPERIENCE
     ]
-    return {"global": summary([b for _, b, _ in rows]), "par_tag": tags, "par_experience": experience}
+    genres = [{"genre": genre_names.get(slug, slug)} | summary(bests) for slug, bests in by_genre.items() if len(bests) >= 20]
+    genres.sort(key=lambda t: (-t["atteint_1000"], -t["publiees"]))
+    return {"global": summary([b for _, b, _, _ in rows]), "par_genre": genres, "par_tag": tags, "par_experience": experience}
 
 
 def estimate_recent_n(db: sqlite3.Connection, window: list[str]) -> int:

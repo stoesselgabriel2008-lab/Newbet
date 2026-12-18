@@ -4,6 +4,9 @@ Source officielle et gratuite, sans clé : https://api.fortnite.com/ecosystem/v1
   - /islands                       catalogue paginé (1000 max par page)
   - /islands/{code}                fiche d'une île
   - /islands/{code}/metrics/day    7 derniers jours de métriques
+  - /genres                        les 13 genres officiels
+  - /genres/{slug}/rankings        classement de toutes les îles d'un genre (instantané horaire)
+Spécification complète : https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml
 
 Le client se limite lui-même (≈20 requêtes/s par défaut) et ralentit tout seul
 dès que l'API répond 429, pour rester un bon citoyen de l'API.
@@ -130,6 +133,37 @@ class EpicClient:
                 return
             yield rows
             path = (page.get("links") or {}).get("next")
+
+    def genres(self) -> list[dict]:
+        """Les genres officiels d'Epic : [{slug, displayName}, …]."""
+        return (self.get("/genres") or {}).get("data") or []
+
+    def genre_ranking(self, slug: str, at: str | None = None, limit: int | None = None) -> tuple[dict, list[tuple[int, str]]]:
+        """Classement officiel d'un genre : (métadonnées, [(rang, code), …]) du 1er au `limit`-ième.
+
+        `at` (ISO 8601, à l'heure près, 7 jours max) lit un instantané passé ;
+        par défaut, le plus récent. Les métadonnées donnent `total` et `snapshot`.
+        """
+        params: dict = {"size": 1000}
+        if at:
+            params["at"] = at
+        url: str | None = f"/genres/{slug}/rankings"
+        rows: list[tuple[int, str]] = []
+        meta: dict = {}
+        while url:
+            page = self.get(url, params)
+            params = None  # le lien « next » porte déjà tous les paramètres
+            if not page:
+                break
+            meta = meta or (page.get("meta") or {})
+            data = page.get("data") or []
+            rows += [(item["rank"], item["islandCode"]) for item in data]
+            nxt = (page.get("links") or {}).get("next")
+            url = "https://api.fortnite.com" + nxt if nxt and data else None
+            if limit and len(rows) >= limit:
+                rows = rows[:limit]
+                break
+        return meta, rows
 
     def island(self, code: str) -> dict | None:
         return self.get(f"/islands/{code}")

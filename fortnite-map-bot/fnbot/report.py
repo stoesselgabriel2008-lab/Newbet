@@ -50,60 +50,55 @@ def table(headers: list[str], rows: list[list[str]]) -> str:
     return "\n".join(out)
 
 
-def island_rows(islands: list[Island], with_growth: bool = True) -> list[list[str]]:
-    rows = []
-    for i in islands:
-        row = [
+ISLAND_HEADERS = ["#", "Île", "Code", "Genre", "Tags", "Joueurs/j", "Minutes/j", "Min/joueur", "Pic CCU", "J1", "J7", "Part de marché"]
+
+
+def island_rows(market: Market, islands: list[Island]) -> list[list[str]]:
+    return [
+        [
             str(i.rank),
-            cell(i.title),
+            cell(i.title, 40),
             f"`{i.code}`",
-            cell(", ".join(i.tags), 40),
+            cell(market.genre_names.get(i.genre, "–"), 22),
+            cell(", ".join(i.tags), 36),
             num(i.players),
             num(i.minutes),
             f"{i.avg_minutes:.0f}",
             num(i.peak_ccu),
             pct(i.d1),
             pct(i.d7),
+            growth(i.growth),
         ]
-        if with_growth:
-            row.append(growth(i.growth))
+        for i in islands
+    ]
+
+
+def group_rows(groups: list[GroupStat], label: str, deep: bool = False) -> tuple[list[str], list[list[str]]]:
+    headers = [label, "Score", "Îles actives", "Offre totale", "Minutes/j", "Part", "N°1 pèse", "10e île (min/j)"]
+    if deep:
+        headers.append("100e île (min/j)")
+    headers += ["Min/joueur", "J1", "J7", "Tendance", "Nouvelles (part)", "Leader"]
+    rows = []
+    for g in groups:
+        row = [f"**{cell(g.name, 30)}**", f"{g.score:.0f}", str(g.n_active), num(g.supply), num(g.minutes), pct(g.share, 1), pct(g.top1_share),
+               num(g.depth10) if g.depth10 else "–"]
+        if deep:
+            row.append(num(g.depth100) if g.depth100 else "–")
+        row += [f"{g.avg_minutes:.0f}", pct(g.d1), pct(g.d7), growth(g.growth), f"{g.n_new} ({pct(g.new_share)})", cell(g.top[0].title, 28) if g.top else ""]
         rows.append(row)
-    return rows
-
-
-ISLAND_HEADERS = ["#", "Île", "Code", "Tags", "Joueurs/j", "Minutes/j", "Min/joueur", "Pic CCU", "J1", "J7", "Part de marché"]
-
-
-def group_rows(groups: list[GroupStat], label: str) -> tuple[list[str], list[list[str]]]:
-    headers = [
-        label, "Score", "Îles actives", "Offre totale", "Minutes/j", "Part", "N°1 pèse", "10e île (min/j)",
-        "J1", "J7", "Tendance", "Nouvelles (part)", "Leader",
-    ]
-    rows = [
-        [
-            f"**{cell(g.name, 28)}**",
-            f"{g.score:.0f}",
-            str(g.n_active),
-            num(g.supply),
-            num(g.minutes),
-            pct(g.share, 1),
-            pct(g.top1_share),
-            num(g.depth10),
-            pct(g.d1),
-            pct(g.d7),
-            growth(g.growth),
-            f"{g.n_new} ({pct(g.new_share)})",
-            cell(g.top[0].title, 30) if g.top else "",
-        ]
-        for g in groups
-    ]
     return headers, rows
+
+
+def cohort_table(label: str, key: str, rows: list[dict]) -> str:
+    return table(
+        [label, "Publiées", "≥ 100 joueurs", "≥ 1 000 joueurs", "≥ 10 000 joueurs"],
+        [[f"**{r[key]}**", str(r["publiees"]), pct(r["atteint_100"]), pct(r["atteint_1000"], 1), pct(r["atteint_10000"], 1)] for r in rows],
+    )
 
 
 def render(market: Market, top: int = 100) -> str:
     b = market.benchmarks
     w = market.window
-    coverage = market.scanned / market.catalog_size if market.catalog_size else 0
     out: list[str] = []
     add = out.append
 
@@ -111,25 +106,23 @@ def render(market: Market, top: int = 100) -> str:
     add("")
     add(
         f"_Généré le {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC. Source : API publique Fortnite Ecosystem d'Epic Games. "
-        f"Fenêtre : {len(w)} jours complets. Couverture : {big(market.scanned)} îles relevées sur {big(market.catalog_size)} "
-        f"({pct(coverage)})._"
+        f"Fenêtre : {len(w)} jours complets. Relevé : {big(market.scanned)} îles sur {big(market.catalog_size)} au catalogue "
+        "(le haut de chaque classement officiel, les montées de la semaine et les dernières publications : "
+        "l'essentiel du temps de jeu ; les îles à très faible audience ne sont pas relevées)._"
     )
-    if coverage < 0.98:
+    if market.scan_note:
         add("")
-        add(
-            f"> ⚠️ **Relevé partiel ({pct(coverage)} du catalogue).** Le relevé part des îles les plus récentes : "
-            "les classements ci-dessous sous-représentent les îles anciennes tant que le scan complet n'est pas terminé."
-        )
+        add(f"> ⚠️ **{market.scan_note}** Les classements ci-dessous peuvent être incomplets.")
     add("")
     add("Toutes les valeurs sont des moyennes quotidiennes. « Part de marché » = évolution de la part du temps de jeu "
-        "entre le début et la fin de la fenêtre (corrige l'effet week-end). Les modes d'Epic (Battle Royale, LEGO…) sont exclus.")
+        "entre le début et la fin de la fenêtre (corrige l'effet week-end). Les modes d'Epic (Battle Royale, LEGO…) sont exclus des classements.")
     add("")
 
     # ---------------------------------------------------------------- résumé
     add("## 1. Le marché en bref")
     add("")
-    add(f"- **{big(len(market.islands))} îles actives** (≥ seuil de joueurs/jour) sur {big(market.catalog_size)} au catalogue.")
-    add(f"- **{num(market.total_minutes)} minutes jouées par jour** au total, par **{num(market.total_players)} joueurs-île/jour**.")
+    add(f"- **{big(len(market.islands))} îles actives** (au moins {market.min_players} joueurs par jour) sur {big(market.catalog_size)} au catalogue.")
+    add(f"- **{num(market.total_minutes)} minutes jouées par jour** sur les îles de créateurs, par **{num(market.total_players)} joueurs-île/jour**.")
     add(
         f"- Concentration : le top 10 capte **{pct(b['part_top10'])}** du temps de jeu, "
         f"le top 100 **{pct(b['part_top100'])}**, le top 1000 **{pct(b['part_top1000'])}**."
@@ -155,7 +148,7 @@ def render(market: Market, top: int = 100) -> str:
     # ---------------------------------------------------------------- top
     add(f"## 2. Top {min(top, len(market.islands))} des îles (par temps de jeu)")
     add("")
-    add(table(ISLAND_HEADERS, island_rows(market.islands[:top])))
+    add(table(ISLAND_HEADERS, island_rows(market, market.islands[:top])))
     add("")
 
     # ---------------------------------------------------------------- nouveaux
@@ -167,9 +160,9 @@ def render(market: Market, top: int = 100) -> str:
     add("")
     if new:
         add(table(
-            ["Rang global", "Île", "Code", "Tags", "1er jour", "Joueurs (dernier j)", "Minutes (dernier j)", "Min/joueur", "Pic CCU", "J1"],
-            [[str(i.rank), cell(i.title), f"`{i.code}`", cell(", ".join(i.tags), 40), i.first_day or "", num(i.last_players),
-              num(i.last_minutes), f"{i.avg_minutes:.0f}", num(i.peak_ccu), pct(i.d1)] for i in new]))
+            ["Rang global", "Île", "Code", "Genre", "Tags", "1er jour", "Joueurs (dernier j)", "Minutes (dernier j)", "Min/joueur", "Pic CCU", "J1"],
+            [[str(i.rank), cell(i.title, 40), f"`{i.code}`", cell(market.genre_names.get(i.genre, "–"), 22), cell(", ".join(i.tags), 36),
+              i.first_day or "", num(i.last_players), num(i.last_minutes), f"{i.avg_minutes:.0f}", num(i.peak_ccu), pct(i.d1)] for i in new]))
     else:
         add("_Aucune pour l'instant (il faut au moins 3 jours de fenêtre)._")
     add("")
@@ -183,29 +176,42 @@ def render(market: Market, top: int = 100) -> str:
             f"meilleur jour, **{pct(g['atteint_1000'], 1)} ont dépassé 1 000** et **{pct(g['atteint_10000'], 1)} ont dépassé 10 000**. "
             "Selon l'expérience du créateur (nombre d'îles qu'il a au catalogue) :")
         add("")
-        add(table(
-            ["Créateur", "Publiées", "≥ 100 joueurs", "≥ 1 000 joueurs", "≥ 10 000 joueurs"],
-            [[f"**{e['createur']}**", str(e["publiees"]), pct(e["atteint_100"]), pct(e["atteint_1000"], 1), pct(e["atteint_10000"], 1)]
-             for e in co.get("par_experience", []) if e["publiees"]]))
+        add(cohort_table("Créateur", "createur", [e for e in co.get("par_experience", []) if e["publiees"]]))
         add("")
+        if co.get("par_genre"):
+            add("Par genre officiel :")
+            add("")
+            add(cohort_table("Genre", "genre", co["par_genre"]))
+            add("")
         add("Par tag (30 publications minimum) :")
         add("")
-        add(table(
-            ["Tag", "Publiées", "≥ 100 joueurs", "≥ 1 000 joueurs", "≥ 10 000 joueurs"],
-            [[f"**{t['tag']}**", str(t["publiees"]), pct(t["atteint_100"]), pct(t["atteint_1000"], 1), pct(t["atteint_10000"], 1)]
-             for t in co["par_tag"][:30]]))
+        add(cohort_table("Tag", "tag", co["par_tag"][:25]))
         add("")
 
-    # ---------------------------------------------------------------- fusées
+    # ---------------------------------------------------------------- hausses
     risers = [i for i in market.risers if i.players >= 1000][:30]
     add("## 4. En forte hausse")
     add("")
+    add("### 4.1 Part de marché")
+    add("")
     add("Îles déjà installées (≥ 1 000 joueurs/jour, ≥ 5 jours de données) dont la part de marché grimpe le plus.")
     add("")
-    if risers:
-        add(table(ISLAND_HEADERS, island_rows(risers)))
+    add(table(ISLAND_HEADERS, island_rows(market, risers)) if risers else "_Pas assez d'historique._")
+    add("")
+    climbers = market.climbers[:30]
+    add("### 4.2 Montées au classement officiel de leur genre")
+    add("")
+    add("Îles d'au moins 1 000 joueurs/jour entrées dans le top 150 de leur genre en partant de beaucoup plus bas "
+        "(« > 1000 » = hors du top 1000 il y a une semaine). Le rang est celui de l'instantané horaire d'Epic : il bouge vite.")
+    add("")
+    if climbers:
+        add(table(
+            ["Genre", "Île", "Code", "Rang il y a 7 j", "Rang actuel", "Joueurs/j", "Minutes/j", "Min/joueur", "J1"],
+            [[cell(market.genre_names.get(i.genre, i.genre), 22), cell(i.title, 40), f"`{i.code}`",
+              str(i.rank_then) if i.rank_then else "> 1000", str(i.genre_rank), num(i.players), num(i.minutes), f"{i.avg_minutes:.0f}", pct(i.d1)]
+             for i in climbers]))
     else:
-        add("_Pas assez d'historique._")
+        add("_Pas assez d'historique de classement._")
     add("")
 
     # ---------------------------------------------------------------- genres
@@ -213,16 +219,24 @@ def render(market: Market, top: int = 100) -> str:
     add("")
     add("Score d'opportunité (0-100) pour un **nouvel entrant** : profondeur 30 % (ce que gagne la 10e île du genre), "
         "ouverture 20 % (le n°1 n'écrase pas tout), nouveaux 20 % (les îles de la semaine captent du temps de jeu), "
-        "croissance 15 %, rétention 15 %. « Offre totale » = toutes les îles du catalogue portant ce tag, mortes comprises.")
+        "croissance 15 %, rétention 15 %. « Offre totale » = toutes les îles du catalogue dans le genre, mortes comprises.")
     add("")
-    headers, rows = group_rows(market.tags[:45], "Tag")
+    if market.genres:
+        add("### 5.1 Les genres officiels d'Epic")
+        add("")
+        headers, rows = group_rows(market.genres, "Genre", deep=True)
+        add(table(headers, rows))
+        add("")
+    add("### 5.2 Tags choisis par les créateurs")
+    add("")
+    headers, rows = group_rows(market.tags[:40], "Tag")
     add(table(headers, rows))
     add("")
     pairs = [g for g in market.tag_pairs if not set(g.name.split(" + ")) & GENERIC_TAGS][:30]
     if pairs:
-        add("### Combinaisons de tags les plus prometteuses")
+        add("### 5.3 Combinaisons de tags les plus prometteuses")
         add("")
-        add("Un tag seul est vague ; deux tags ensemble décrivent un vrai genre.")
+        add("Un tag seul est vague ; deux tags ensemble décrivent un vrai sous-genre.")
         add("")
         headers, rows = group_rows(pairs, "Combinaison")
         add(table(headers, rows))
@@ -287,41 +301,46 @@ def render(market: Market, top: int = 100) -> str:
     return "\n".join(out)
 
 
-def to_json(market: Market, top: int = 100) -> dict:
-    def group(g: GroupStat) -> dict:
-        return {
-            "nom": g.name,
-            "score_opportunite": round(g.score, 1),
-            "composantes": {k: round(v, 2) for k, v in g.parts.items()},
-            "iles_actives": g.n_active,
-            "offre_totale_catalogue": g.supply,
-            "publications_recentes": g.recent_supply,
-            "ruee_x": round(g.pub_lift, 2),
-            "minutes_jour": round(g.minutes),
-            "part_marche": round(g.share, 4),
-            "part_du_numero1": round(g.top1_share, 3),
-            "minutes_jour_10e_ile": round(g.depth10),
-            "retention_j1": None if g.d1 is None else round(g.d1, 3),
-            "retention_j7": None if g.d7 is None else round(g.d7, 3),
-            "minutes_par_joueur": round(g.avg_minutes, 1),
-            "croissance": None if g.growth is None else round(g.growth, 2),
-            "nouvelles_iles": g.n_new,
-            "part_des_nouvelles": round(g.new_share, 3),
-            "leaders": [i.brief() for i in g.top[:5]],
-        }
+def group_json(g: GroupStat) -> dict:
+    return {
+        "nom": g.name,
+        "type": g.kind,
+        "score_opportunite": round(g.score, 1),
+        "composantes": {k: round(v, 2) for k, v in g.parts.items()},
+        "iles_actives": g.n_active,
+        "offre_totale_catalogue": g.supply,
+        "publications_recentes": g.recent_supply,
+        "ruee_x": round(g.pub_lift, 2),
+        "minutes_jour": round(g.minutes),
+        "part_marche": round(g.share, 4),
+        "part_du_numero1": round(g.top1_share, 3),
+        "minutes_jour_10e_ile": round(g.depth10),
+        "minutes_jour_100e_ile": round(g.depth100),
+        "retention_j1": None if g.d1 is None else round(g.d1, 3),
+        "retention_j7": None if g.d7 is None else round(g.d7, 3),
+        "minutes_par_joueur": round(g.avg_minutes, 1),
+        "croissance": None if g.growth is None else round(g.growth, 2),
+        "nouvelles_iles": g.n_new,
+        "part_des_nouvelles": round(g.new_share, 3),
+        "leaders": [i.brief() for i in g.top[:5]],
+    }
 
+
+def to_json(market: Market, top: int = 100) -> dict:
     return {
         "fenetre": market.window,
-        "couverture": {"relevees": market.scanned, "catalogue": market.catalog_size},
+        "couverture": {"relevees": market.scanned, "catalogue": market.catalog_size, "avertissement": market.scan_note},
         "iles_actives": len(market.islands),
         "minutes_jour_total": round(market.total_minutes),
         "reperes": market.benchmarks,
         "top": [i.brief() for i in market.islands[:top]],
         "lancements_reussis": [i.brief() | {"premier_jour": i.first_day, "joueurs_dernier_jour": round(i.last_players)} for i in market.newcomers[:40]],
         "en_hausse": [i.brief() for i in market.risers if i.players >= 1000][:30],
-        "genres": [group(g) for g in market.tags],
-        "combinaisons_de_tags": [group(g) for g in market.tag_pairs[:60]],
-        "mots_cles": [group(g) for g in market.keywords[:150]],
+        "montees_au_classement": [i.brief() | {"rang_il_y_a_7_jours": i.rank_then} for i in market.climbers[:30]],
+        "genres_officiels": [group_json(g) for g in market.genres],
+        "tags": [group_json(g) for g in market.tags],
+        "combinaisons_de_tags": [group_json(g) for g in market.tag_pairs[:60]],
+        "mots_cles": [group_json(g) for g in market.keywords[:150]],
         "taux_de_reussite_des_publications_recentes": market.cohort,
         "style_titres": market.title_style,
     }

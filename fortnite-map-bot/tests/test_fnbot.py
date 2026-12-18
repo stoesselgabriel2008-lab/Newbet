@@ -130,6 +130,19 @@ def make_market_db(path: Path):
     store.save_metrics(db, "9000-0000-0001", rows({-3: 4000, -2: 9000, -1: 15000, 0: 100}, minutes_per_player=35, d1=0.3), today)
     store.save_metrics(db, "set_br_playlists", rows({o: 2_000_000 for o in week}), today)
     store.save_metrics(db, "1000-0000-9999", [], today)
+
+    # Genres officiels : les tycoons d'un côté, les zone wars de l'autre ; l'île en hausse a grimpé de 400 à 12.
+    db.executemany("INSERT INTO genres(slug,name,total,snapshot) VALUES(?,?,?,?)",
+                   [("simulation-tycoon", "Simulation & Tycoon", 5000, today), ("shooter", "Shooter", 90000, today)])
+    for k in range(40):
+        slug = "simulation-tycoon" if k % 2 == 0 else "shooter"
+        db.execute("UPDATE islands SET genre=?, genre_rank=? WHERE code=?", (slug, k // 2 + 1, f"1000-0000-{k:04d}"))
+        for d in (day(-7), today):
+            db.execute("INSERT INTO genre_ranks(slug,day,code,rank) VALUES(?,?,?,?)", (slug, d, f"1000-0000-{k:04d}", k // 2 + 1))
+    db.execute("UPDATE islands SET genre='shooter', genre_rank=12 WHERE code='1000-0000-7777'")
+    db.execute("INSERT INTO genre_ranks(slug,day,code,rank) VALUES('shooter',?,'1000-0000-7777',400)", (day(-7),))
+    db.execute("INSERT OR REPLACE INTO genre_ranks(slug,day,code,rank) VALUES('shooter',?,'1000-0000-7777',12)", (today,))
+    db.execute("UPDATE islands SET genre='simulation-tycoon', genre_rank=30 WHERE code='9000-0000-0001'")
     db.commit()
     return db
 
@@ -186,6 +199,20 @@ class MarketAnalysis(unittest.TestCase):
         self.assertTrue(0 <= tycoon.score <= 100)
         self.assertIn("simulator + tycoon", {g.name for g in self.market.tag_pairs})
 
+    def test_official_genres_and_climbers(self):
+        genres = {g.key: g for g in self.market.genres}
+        self.assertEqual(set(genres), {"simulation-tycoon", "shooter"})
+        tycoon = genres["simulation-tycoon"]
+        self.assertEqual((tycoon.name, tycoon.kind, tycoon.supply), ("Simulation & Tycoon", "genre", 5000))
+        self.assertEqual(tycoon.n_active, 21)
+        self.assertEqual(tycoon.n_new, 1)
+        self.assertEqual(tycoon.depth100, 0)  # moins de 100 îles actives
+        climber = self.market.climbers[0]
+        self.assertEqual((climber.code, climber.rank_then, climber.genre_rank), ("1000-0000-7777", 400, 12))
+        self.assertTrue(analyze.belongs(climber, genres["shooter"]))
+        self.assertFalse(analyze.belongs(climber, tycoon))
+        self.assertEqual({g["genre"] for g in self.market.cohort["par_genre"]}, set())  # trop peu de publications par genre
+
     def test_benchmarks(self):
         b = self.market.benchmarks
         self.assertEqual(b["top10"]["n"], 10)
@@ -197,17 +224,23 @@ class MarketAnalysis(unittest.TestCase):
             paths = report.write_report(self.market, Path(out), top=20)
             md = paths[1].read_text(encoding="utf-8")
             data = json.loads(paths[2].read_text(encoding="utf-8"))
-        for heading in ("## 1. Le marché en bref", "## 3. Lancements réussis", "## 5. Genres", "## 6. Mécaniques"):
+        for heading in ("## 1. Le marché en bref", "## 3. Lancements réussis", "### 4.2 Montées", "### 5.1 Les genres officiels", "## 6. Mécaniques"):
             self.assertIn(heading, md)
         self.assertIn("GROW A CRYSTAL GARDEN", md)
         self.assertEqual(data["top"][0]["code"], "1000-0000-0000")
         self.assertEqual(data["lancements_reussis"][0]["code"], "9000-0000-0001")
+        self.assertEqual(data["montees_au_classement"][0]["rang_il_y_a_7_jours"], 400)
+        self.assertEqual({g["nom"] for g in data["genres_officiels"]}, {"Simulation & Tycoon", "Shooter"})
 
     def test_select_codes_resumes(self):
         self.assertEqual(collect.select_codes(self.db, "full"), [])  # tout a été relevé aujourd'hui
         self.db.execute("UPDATE islands SET last_scanned=? WHERE code='1000-0000-0003'", (day(-1),))
         self.assertEqual(collect.select_codes(self.db, "full"), ["1000-0000-0003"])
-        self.assertIn("1000-0000-0003", collect.select_codes(self.db, "active"))
+        self.assertEqual(collect.select_codes(self.db, "top"), ["1000-0000-0003"])
+        # mode ciblé : une île morte, hors classements et ancienne, n'est pas relevée
+        self.db.execute("UPDATE islands SET last_scanned=NULL WHERE code='1000-0000-9999'")
+        self.assertEqual(collect.select_codes(self.db, "top", recent=5), ["1000-0000-0003"])
+        self.assertIn("1000-0000-9999", collect.select_codes(self.db, "full"))
         self.db.rollback()
 
     def test_idea_check(self):
@@ -228,7 +261,56 @@ class MarketAnalysis(unittest.TestCase):
         self.assertIn("Code Verse", prompt)
         forced = design.pick_opportunities(self.market, genre="tycoon")
         self.assertEqual(forced[0].name, "tycoon")
+        official = design.pick_opportunities(self.market, genre="simulation-tycoon")
+        self.assertEqual((official[0].kind, official[0].name), ("genre", "Simulation & Tycoon"))
+        context = design.build_context(self.market, official[0])
+        self.assertEqual(context["opportunite"]["type"], "genre officiel Epic")
+        self.assertEqual([i["code"] for i in context["opportunite"]["lancements_de_la_semaine_dans_ce_genre"]], ["9000-0000-0001"])
         self.assertEqual(design.pick_opportunities(self.market, genre="inexistant"), [])
+
+
+class FakeRankingClient:
+    """Rejoue de faux classements : l'ordre s'inverse quand on lit un instantané passé."""
+
+    def __init__(self):
+        self.calls = []
+
+    def genres(self):
+        return [{"slug": "horror", "displayName": "Horror"}]
+
+    def genre_ranking(self, slug, at=None, limit=None):
+        self.calls.append((slug, at, limit))
+        codes = [f"1000-0000-{k:04d}" for k in range(6)]
+        if at:
+            codes = codes[::-1]
+        rows = [(rank, code) for rank, code in enumerate(codes, 1)]
+        return {"total": 6, "snapshot": f"{day(0)}T18:00:00.000Z"}, rows[:limit] if limit else rows
+
+
+class Rankings(unittest.TestCase):
+    def test_depth(self):
+        self.assertEqual(collect.ranking_depth(500), 500)  # petit genre : tout
+        self.assertEqual(collect.ranking_depth(8000), 2500)
+        self.assertEqual(collect.ranking_depth(132829), 5313)  # très gros genre : 4 %
+
+    def test_sync_sets_genre_rank_and_backfills_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = make_market_db(Path(tmp) / "r.sqlite")
+            db.execute("DELETE FROM genre_ranks")
+            client = FakeRankingClient()
+            stats = collect.sync_rankings(db, client, backfill_days=2, workers=1)
+            self.assertEqual(stats["genres"], 1)
+            row = db.execute("SELECT genre, genre_rank FROM islands WHERE code='1000-0000-0000'").fetchone()
+            self.assertEqual((row["genre"], row["genre_rank"]), ("horror", 1))
+            past = db.execute("SELECT rank FROM genre_ranks WHERE code='1000-0000-0000' AND day=?", (day(-1),)).fetchone()
+            self.assertEqual(past["rank"], 6)
+            self.assertEqual(db.execute("SELECT COUNT(DISTINCT day) FROM genre_ranks").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT total FROM genres WHERE slug='horror'").fetchone()[0], 6)
+            # deuxième passage le même jour : l'historique existe déjà, on ne le redemande pas
+            before = len(client.calls)
+            collect.sync_rankings(db, client, backfill_days=2, workers=1)
+            self.assertEqual(len(client.calls) - before, 1)
+            db.close()
 
 
 class HistoryRoundTrip(unittest.TestCase):
@@ -237,9 +319,11 @@ class HistoryRoundTrip(unittest.TestCase):
             tmp = Path(tmp)
             db = make_market_db(tmp / "a.sqlite")
             before = analyze.build_market(db, min_players=200, recent_n=5)
-            files = history.export(db, tmp / "history", min_players=20)
-            self.assertEqual(len(files), 7)  # 7 jours complets, pas le jour partiel
-            self.assertEqual(history.export(db, tmp / "history")[-1].name, f"{day(-1)}.csv.gz")  # ré-export : seuls les 2 derniers
+            files = [f.name for f in history.export(db, tmp / "history", min_players=20)]
+            self.assertEqual(len([f for f in files if not f.startswith("ranks-")]), 7)  # 7 jours complets, pas le jour partiel
+            self.assertEqual([f for f in files if f.startswith("ranks-")], [f"ranks-{day(-7)}.csv.gz", f"ranks-{day(0)}.csv.gz"])
+            again = [f.name for f in history.export(db, tmp / "history")]  # ré-export : seulement ce qui peut encore bouger
+            self.assertEqual(again, [f"{day(-2)}.csv.gz", f"{day(-1)}.csv.gz", f"ranks-{day(0)}.csv.gz"])
             catalog = [dict(code=r["code"], title=r["title"], creatorCode=r["creator"], tags=json.loads(r["tags"]), earnsPayout=True)
                        for r in db.execute("SELECT * FROM islands ORDER BY catalog_pos")]
             db.close()
@@ -255,6 +339,7 @@ class HistoryRoundTrip(unittest.TestCase):
             after = analyze.build_market(fresh, min_players=200, recent_n=6)
             self.assertEqual([i.code for i in after.islands], [i.code for i in before.islands])
             self.assertAlmostEqual(after.total_minutes, before.total_minutes)
+            self.assertEqual(fresh.execute("SELECT rank FROM genre_ranks WHERE code='1000-0000-7777' AND day=?", (day(-7),)).fetchone()[0], 400)
             # seule la nouvelle île reste à relever en mode complet
             self.assertEqual(collect.select_codes(fresh, "full"), ["9999-0000-0001"])
             fresh.close()

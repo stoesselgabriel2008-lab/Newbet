@@ -17,7 +17,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from .analyze import GENERIC_TAGS, GroupStat, Island, Market, terms_of
+from .analyze import GENERIC_TAGS, GroupStat, Island, Market, belongs
 
 DEFAULT_MODEL = "claude-opus-5-5"
 
@@ -78,35 +78,34 @@ def slugify(text: str) -> str:
 
 def pick_opportunities(market: Market, count: int = 3, genre: str | None = None) -> list[GroupStat]:
     """Choisit les genres / mots-clés sur lesquels concevoir une île."""
+    everything = market.genres + market.tags + market.tag_pairs + market.keywords
     if genre:
         wanted = genre.strip().lower()
-        everything = market.tags + market.tag_pairs + market.keywords
-        pool = [g for g in everything if g.name.lower() == wanted]
+        pool = [g for g in everything if wanted in (g.name.lower(), g.key.lower())]
         pool = pool or [g for g in everything if wanted in g.name.lower()]
         return sorted(pool, key=lambda g: -g.minutes)[:1]
-    pool = market.tag_pairs + market.tags
-    tags = [g for g in pool if not set(g.name.split(" + ")) & GENERIC_TAGS and g.top1_share < 0.5]
-    tags.sort(key=lambda g: -g.score)
-    keywords = sorted(
-        (g for g in market.keywords if g.n_active >= 8 and g.depth10 > 0 and g.top1_share < 0.5),
-        key=lambda g: -g.score,
-    )
+    # Trois familles, alternées : genres officiels, sous-genres (paires de tags), thèmes (mots de titre).
+    usable = lambda g: g.n_active >= 8 and g.depth10 > 0 and g.top1_share < 0.5
+    official = sorted((g for g in market.genres if usable(g)), key=lambda g: -g.score)
+    pairs = sorted((g for g in market.tag_pairs if usable(g) and not set(g.name.split(" + ")) & GENERIC_TAGS), key=lambda g: -g.score)
+    words = sorted((g for g in market.keywords if usable(g)), key=lambda g: -g.score)
     picked: list[GroupStat] = []
     seen_leaders: set[str] = set()
-    for pair in zip(tags, keywords):
-        for g in pair:
+    for trio in zip(official, pairs, words):
+        for g in trio:
             leader = g.top[0].code if g.top else g.name
             if leader in seen_leaders:  # évite deux concepts sur le même leader
                 continue
             seen_leaders.add(leader)
             picked.append(g)
-    picked += [g for g in tags + keywords if g not in picked]
+    picked += [g for g in official + pairs + words if g not in picked]
     return picked[:count]
 
 
 def _group_payload(g: GroupStat, members_new: list[Island]) -> dict:
     return {
         "nom": g.name,
+        "type": {"genre": "genre officiel Epic", "tag": "tag", "pair": "combinaison de tags", "mot": "mot de titre"}.get(g.kind, g.kind),
         "score_opportunite_sur_100": round(g.score),
         "detail_score": {k: round(v, 2) for k, v in g.parts.items()},
         "iles_actives": g.n_active,
@@ -128,9 +127,8 @@ def _group_payload(g: GroupStat, members_new: list[Island]) -> dict:
 
 def build_context(market: Market, group: GroupStat) -> dict:
     """Données envoyées au modèle : uniquement des statistiques publiques."""
-    wanted = set(group.name.split(" + "))
-    in_group = lambda i: wanted <= set(i.tags) or group.name in terms_of(i.title)
-    members_new = [i for i in market.newcomers if in_group(i)]
+    members_new = [i for i in market.newcomers if belongs(i, group)]
+    members_up = [i for i in market.climbers if belongs(i, group)]
     b = market.benchmarks
     return {
         "periode": {"du": market.window[0], "au": market.window[-1]},
@@ -142,10 +140,17 @@ def build_context(market: Market, group: GroupStat) -> dict:
             "reperes_par_tranche": {k: b[k] for k in ("top10", "top100", "top1000") if b.get(k)},
         },
         "opportunite": _group_payload(group, members_new),
+        "montees_au_classement_dans_ce_genre": [i.brief() | {"rang_il_y_a_7_jours": i.rank_then} for i in members_up[:8]],
+        "taux_de_reussite_des_iles_publiees_cette_semaine": {
+            "global": market.cohort.get("global"),
+            "selon_experience_du_createur": market.cohort.get("par_experience"),
+            "par_genre_officiel": market.cohort.get("par_genre"),
+        },
         "meilleurs_lancements_de_la_semaine_tous_genres": [i.brief() for i in market.newcomers[:12]],
-        "genres_les_plus_ouverts": [
-            {"tag": g.name, "score": round(g.score), "minutes_jour": round(g.minutes), "part_du_numero_1": round(g.top1_share, 2)}
-            for g in market.tags[:10]
+        "genres_officiels": [
+            {"genre": g.name, "score": round(g.score), "minutes_jour": round(g.minutes), "part_du_numero_1": round(g.top1_share, 2),
+             "minutes_par_joueur": round(g.avg_minutes, 1), "retention_j1": g.d1 and round(g.d1, 3)}
+            for g in market.genres
         ],
     }
 

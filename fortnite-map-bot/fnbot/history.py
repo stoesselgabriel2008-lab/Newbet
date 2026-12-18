@@ -19,9 +19,21 @@ import sqlite3
 from pathlib import Path
 
 from . import store
-from .collect import log
+from .collect import HISTORY_DEPTH, log
 
 COLUMNS = ("code", "day", *store.METRIC_COLS)
+RANK_COLUMNS = ("slug", "code", "rank")
+
+
+def _write_gz(path: Path, header: tuple, rows) -> None:
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(header)
+    for r in rows:
+        writer.writerow(["" if v is None else (int(v) if isinstance(v, float) and v.is_integer() else v) for v in r])
+    # mtime=0 : même contenu => même fichier, donc pas de faux changement dans git
+    with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+        gz.write(buf.getvalue().encode("utf-8"))
 
 
 def export(db: sqlite3.Connection, out_dir: Path, min_players: int = 20) -> list[Path]:
@@ -49,15 +61,20 @@ def export(db: sqlite3.Connection, out_dir: Path, min_players: int = 20) -> list
         ).fetchall()
         if not rows:
             continue
-        buf = io.StringIO()
-        writer = csv.writer(buf, lineterminator="\n")
-        writer.writerow(COLUMNS)
-        for r in rows:
-            writer.writerow(["" if v is None else (int(v) if isinstance(v, float) and v.is_integer() else v) for v in r])
-        # mtime=0 : même contenu => même fichier, donc pas de faux changement dans git
-        with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
-            gz.write(buf.getvalue().encode("utf-8"))
+        _write_gz(path, COLUMNS, rows)
         written.append(path)
+    # Classements officiels : le haut de chaque genre, un fichier par jour.
+    rank_days = [r[0] for r in db.execute("SELECT DISTINCT day FROM genre_ranks ORDER BY day")]
+    for day in rank_days:
+        path = out_dir / f"ranks-{day}.csv.gz"
+        if path.exists() and day != rank_days[-1]:
+            continue
+        rows = db.execute(
+            "SELECT slug, code, rank FROM genre_ranks WHERE day = ? AND rank <= ? ORDER BY slug, rank", (day, HISTORY_DEPTH)
+        ).fetchall()
+        if rows:
+            _write_gz(path, RANK_COLUMNS, rows)
+            written.append(path)
     newest = db.execute("SELECT code FROM islands WHERE catalog_pos IS NOT NULL ORDER BY catalog_pos LIMIT 1").fetchone()
     state = {
         "exported_on": store.today_utc(),
@@ -73,7 +90,7 @@ def export(db: sqlite3.Connection, out_dir: Path, min_players: int = 20) -> list
 
 def restore(db: sqlite3.Connection, in_dir: Path) -> dict:
     """Recharge l'historique dans la base. Le catalogue doit déjà être synchronisé."""
-    files = sorted(in_dir.glob("*.csv.gz"))
+    files = sorted(f for f in in_dir.glob("*.csv.gz") if not f.name.startswith("ranks-"))
     n_rows = 0
     placeholders = ",".join("?" * len(COLUMNS))
     updates = ",".join(f"{c}=COALESCE({c},excluded.{c})" for c in store.METRIC_COLS)  # la base, plus fraîche, prime
@@ -90,6 +107,16 @@ def restore(db: sqlite3.Connection, in_dir: Path) -> dict:
             batch,
         )
         n_rows += len(batch)
+    for path in sorted(in_dir.glob("ranks-*.csv.gz")):
+        day = path.name[len("ranks-") : -len(".csv.gz")]
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as fh:
+            reader = csv.reader(fh)
+            if tuple(next(reader, None) or ()) != RANK_COLUMNS:
+                continue
+            db.executemany(
+                "INSERT OR IGNORE INTO genre_ranks(slug,day,code,rank) VALUES(?,?,?,?)",
+                [(slug, day, code, int(rank)) for slug, code, rank in reader],
+            )
     marked = 0
     state_path = in_dir / "state.json"
     if state_path.exists():

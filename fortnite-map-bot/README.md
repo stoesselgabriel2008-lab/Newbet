@@ -2,11 +2,11 @@
 
 Un bot en trois étages :
 
-1. **Collecte** — relève chaque jour les statistiques officielles de toutes les îles Fortnite (≈ 286 000) : joueurs, minutes jouées, pic de joueurs simultanés, favoris, rétention J1 et J7.
-2. **Analyse** — classe les îles, repère les lancements qui décollent, les genres ouverts aux nouveaux entrants, les mécaniques qui captent le temps de jeu et les ruées de clones déjà saturées.
+1. **Collecte** — lit chaque jour le catalogue complet (≈ 286 000 îles), les classements officiels des 13 genres d'Epic, puis relève les statistiques des îles qui comptent : joueurs, minutes jouées, pic de joueurs simultanés, favoris, rétention J1 et J7.
+2. **Analyse** — classe les îles, repère les lancements qui décollent et les montées au classement, les genres ouverts aux nouveaux entrants, les mécaniques qui captent le temps de jeu et les ruées de clones déjà saturées. Elle mesure aussi le taux de réussite réel des îles publiées dans la semaine.
 3. **Conception** — transforme une opportunité chiffrée en dossier de map **originale** : boucle de jeu, progression, plan de construction UEFN, code Verse, titres, tags, brief de miniature, plan de lancement.
 
-Source des données : l'[API publique Fortnite Ecosystem d'Epic Games](https://api.fortnite.com/ecosystem/v1/islands). Gratuite, sans clé, sans scraping.
+Source des données : l'[API publique Fortnite Ecosystem d'Epic Games](https://api.fortnite.com/ecosystem/v1/docs/) ([spécification](https://api.fortnite.com/ecosystem/v1/docs/openapi.yaml)). Gratuite, sans clé, sans scraping.
 
 ## Installation
 
@@ -24,16 +24,18 @@ pip install anthropic
 
 ## Utilisation
 
-Premier lancement — scan complet du catalogue (≈ 3 heures à 28 requêtes/s, reprise automatique si on l'interrompt) :
-
-```bash
-python -m fnbot scan --mode full --rate 28
-```
-
-Ensuite, la routine quotidienne (catalogue + îles vivantes + nouvelles îles + un lot d'îles dormantes, puis rapport ; ≈ 30 à 45 minutes) :
+La routine quotidienne fait tout : catalogue, classements, relevé ciblé, rapport, sauvegarde de l'historique. Comptez 30 à 45 minutes (reprise automatique si on l'interrompt).
 
 ```bash
 python -m fnbot run
+```
+
+Le relevé ciblé (`--mode top`, par défaut) couvre le haut de chaque classement officiel, les îles passées dans le top 300 de leur genre pendant la semaine, les 8 000 dernières publications et les îles déjà connues comme vivantes. Vérifié sur 22 000 îles relevées intégralement : il retrouve 99 % du temps de jeu et 96 % des îles à plus de 200 joueurs par jour.
+
+Pour relever absolument tout le catalogue (≈ 4 heures, rarement utile) :
+
+```bash
+python -m fnbot scan --mode full
 ```
 
 Régénérer le rapport seul :
@@ -60,10 +62,10 @@ Générer des dossiers de maps à partir des meilleures opportunités du moment 
 python -m fnbot brief --count 3
 ```
 
-Forcer un genre, une combinaison de tags ou un mot-clé :
+Forcer un genre officiel, un tag, une combinaison de tags ou un mot-clé :
 
 ```bash
-python -m fnbot brief --genre "simulator + tycoon"
+python -m fnbot brief --genre simulation-tycoon
 ```
 
 Sans clé API : écrire seulement le prompt complet (données incluses) pour le coller dans Claude :
@@ -76,7 +78,7 @@ Les rapports vont dans `reports/` (`latest.md`, `latest.json`, un fichier daté)
 
 ### Garder l'historique d'une machine à l'autre
 
-La base n'est pas versionnée et l'API ne garde que 7 jours. `run` écrit donc à chaque passage une sauvegarde compacte dans `history/` (un petit CSV compressé par jour, îles ≥ 20 joueurs) : **versionnez ce dossier**. Sur une machine neuve (session cloud, autre PC), `run` détecte la base vide et repart de `history/` au lieu de refaire le scan complet.
+La base n'est pas versionnée et l'API ne garde que 7 jours. `run` écrit donc à chaque passage une sauvegarde compacte dans `history/` (par jour : un petit CSV compressé des métriques des îles ≥ 20 joueurs, et un autre du haut des classements) : **versionnez ce dossier**. Sur une machine neuve (session cloud, autre PC), `run` détecte la base vide et repart de `history/` au lieu de refaire le scan complet.
 
 À la main :
 
@@ -109,8 +111,9 @@ Le générateur utilise `claude-opus-5-5` avec réflexion adaptative, en streami
 | 1. Le marché en bref | Seuils pour entrer dans le top 10 / 100 / 1000, rétention et durée de session typiques par tranche | Fixer des objectifs chiffrés réalistes |
 | 2. Top des îles | Classement par temps de jeu (le meilleur proxy public du revenu) | Voir qui gagne et avec quels chiffres |
 | 3. Lancements réussis | Îles publiées cette semaine qui ont déjà de l'audience | **Le signal le plus utile** : ce qui marche pour une île neuve |
-| 4. En forte hausse | Îles installées dont la part de marché grimpe | Repérer une tendance avant qu'elle soit saturée |
-| 5. Genres | Score d'opportunité par tag et par combinaison de tags | Choisir où se battre |
+| 3 bis. Taux de réussite | Part des îles publiées cette semaine qui dépassent 100, 1 000, 10 000 joueurs — par genre, par tag, selon l'expérience du créateur | Connaître ses vraies chances avant de commencer |
+| 4. En forte hausse | Îles installées dont la part de marché ou le rang officiel grimpe | Repérer une tendance avant qu'elle soit saturée |
+| 5. Genres | Score d'opportunité par genre officiel, par tag et par combinaison de tags | Choisir où se battre |
 | 6. Mécaniques et thèmes | Mots des titres : demande, ouverture, ruée des créateurs | Distinguer tendance jouable et marché de clones |
 | 7. Style des titres | Longueur, emoji, majuscules du top 100 vs le reste | Rédiger un titre dans les codes du haut du classement |
 
@@ -140,8 +143,10 @@ Le générateur utilise `claude-opus-5-5` avec réflexion adaptative, en streami
 ## Limites techniques
 
 - L'API ne donne que **7 jours d'historique** : c'est la base locale qui construit l'historique long, à condition de lancer la routine au moins une fois par semaine.
-- Epic ne publie pas de chiffres pour les îles trop petites (valeurs vides) ni de date de création. Le bot déduit les lancements de l'ordre du catalogue (du plus récent au plus ancien) et du premier jour où une île a des données.
-- Le débit est volontairement bridé (20 requêtes/s par défaut, ralentissement automatique sur erreur 429) pour ne pas abuser d'une API gratuite.
+- Epic ne publie pas de chiffres pour les îles à moins de 5 joueurs (valeurs vides) ni de date de création. Le catalogue est trié de la sortie la plus récente à la plus ancienne : le bot en déduit les lancements, avec le premier jour où une île a des données.
+- Le rang officiel d'un genre est un instantané horaire : il bouge vite, et Epic ne dit pas sur quel critère exact il repose. Le bot s'en sert pour savoir quelles îles relever et pour repérer les montées, pas comme mesure d'audience.
+- Le relevé ciblé ignore les îles à très faible audience : les compteurs « îles actives » des tout petits genres peuvent être légèrement sous-estimés.
+- Le débit est volontairement bridé (20 requêtes/s par défaut, ralentissement automatique sur erreur 429) pour ne pas abuser d'une API gratuite. Au-delà d'environ 25 requêtes/s, l'API refuse.
 - Le « temps de jeu » est un proxy du revenu, pas le revenu : la formule exacte d'Epic et la part de joueurs payeurs par île ne sont pas publiques.
 
 ## Tests
@@ -158,8 +163,8 @@ python -m unittest discover -s tests -v
 |---|---|
 | `fnbot/api.py` | Client de l'API Epic, limitation de débit adaptative, reprises |
 | `fnbot/store.py` | Base SQLite : catalogue + métriques quotidiennes |
-| `fnbot/collect.py` | Synchro du catalogue, sélection des îles à relever, relevé parallèle |
-| `fnbot/analyze.py` | Classements, lancements, croissance, genres, mots-clés, repères |
+| `fnbot/collect.py` | Synchro du catalogue et des classements officiels, sélection des îles à relever, relevé parallèle |
+| `fnbot/analyze.py` | Classements, lancements, taux de réussite, croissance, genres, mots-clés, repères |
 | `fnbot/report.py` | Rapport Markdown + export JSON |
 | `fnbot/history.py` | Sauvegarde / restauration de l'historique (versionnable) |
 | `fnbot/design.py` | Choix des opportunités, prompt, appel à Claude |
