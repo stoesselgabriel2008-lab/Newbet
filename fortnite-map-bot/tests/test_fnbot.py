@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fnbot import analyze, api, collect, design, report, store  # noqa: E402
+from fnbot import analyze, api, collect, design, history, report, store  # noqa: E402
 
 
 def day(offset: int) -> str:
@@ -220,6 +220,35 @@ class MarketAnalysis(unittest.TestCase):
         forced = design.pick_opportunities(self.market, genre="tycoon")
         self.assertEqual(forced[0].name, "tycoon")
         self.assertEqual(design.pick_opportunities(self.market, genre="inexistant"), [])
+
+
+class HistoryRoundTrip(unittest.TestCase):
+    def test_export_then_restore_on_a_fresh_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            db = make_market_db(tmp / "a.sqlite")
+            before = analyze.build_market(db, min_players=200, recent_n=5)
+            files = history.export(db, tmp / "history", min_players=20)
+            self.assertEqual(len(files), 7)  # 7 jours complets, pas le jour partiel
+            self.assertEqual(history.export(db, tmp / "history")[-1].name, f"{day(-1)}.csv.gz")  # ré-export : seuls les 2 derniers
+            catalog = [dict(code=r["code"], title=r["title"], creatorCode=r["creator"], tags=json.loads(r["tags"]), earnsPayout=True)
+                       for r in db.execute("SELECT * FROM islands ORDER BY catalog_pos")]
+            db.close()
+
+            # machine neuve : le catalogue a gagné une île publiée depuis l'export
+            fresh = store.connect(tmp / "b.sqlite")
+            newer = [{"code": "9999-0000-0001", "title": "BRAND NEW", "creatorCode": "x", "tags": [], "earnsPayout": True}]
+            store.upsert_islands(fresh, newer + catalog, day(0))
+            store.set_meta(fresh, "catalog_synced", day(0))
+            stats = history.restore(fresh, tmp / "history")
+            self.assertEqual(stats["files"], 7)
+            self.assertEqual(stats["known"], len(catalog))
+            after = analyze.build_market(fresh, min_players=200, recent_n=6)
+            self.assertEqual([i.code for i in after.islands], [i.code for i in before.islands])
+            self.assertAlmostEqual(after.total_minutes, before.total_minutes)
+            # seule la nouvelle île reste à relever en mode complet
+            self.assertEqual(collect.select_codes(fresh, "full"), ["9999-0000-0001"])
+            fresh.close()
 
 
 SSE = "".join(

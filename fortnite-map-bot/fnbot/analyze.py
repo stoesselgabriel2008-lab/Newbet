@@ -164,6 +164,7 @@ class Market:
     recent_n: int
     title_style: dict
     benchmarks: dict
+    cohort: dict = field(default_factory=dict)  # taux de réussite des îles publiées pendant la fenêtre
 
     @property
     def newcomers(self) -> list[Island]:
@@ -407,12 +408,17 @@ def build_market(
     term_supply: dict[str, int] = defaultdict(int)
     term_recent: dict[str, int] = defaultdict(int)
     n_recent_seen = 0
-    for r in db.execute("SELECT code, title, tags, catalog_pos, creator FROM islands"):
+    cohort_rows: list[tuple[list[str], float]] = []  # (tags, meilleur jour en joueurs) des publications récentes
+    for r in db.execute("SELECT code, title, tags, catalog_pos, creator, last_scanned FROM islands"):
         if r["creator"] == "epic" or not CODE_RE.match(r["code"]):
             continue
         recent = r["catalog_pos"] is not None and r["catalog_pos"] < recent_n
         n_recent_seen += recent
         island_tags = json.loads(r["tags"] or "[]")
+        if recent and r["last_scanned"]:
+            isl = loaded.get(r["code"])
+            best = max((row.get("unique_players") or 0 for row in isl.series.values()), default=0) if isl else 0
+            cohort_rows.append((island_tags, best))
         for tag in island_tags:
             tag_supply[tag] += 1
             tag_recent[tag] += recent
@@ -493,7 +499,27 @@ def build_market(
         recent_n=recent_n,
         title_style=_title_style(top, islands[100:]),
         benchmarks=benchmarks,
+        cohort=_cohort(cohort_rows),
     )
+
+
+COHORT_LEVELS = (100, 1000, 10000)  # joueurs uniques sur le meilleur jour
+
+
+def _cohort(rows: list[tuple[list[str], float]]) -> dict:
+    """Que deviennent les îles publiées pendant la fenêtre ? Taux de réussite global et par tag."""
+
+    def summary(bests: list[float]) -> dict:
+        n = len(bests)
+        return {"publiees": n} | {f"atteint_{lvl}": sum(b >= lvl for b in bests) / n if n else 0.0 for lvl in COHORT_LEVELS}
+
+    by_tag: dict[str, list[float]] = defaultdict(list)
+    for tags, best in rows:
+        for tag in tags:
+            by_tag[tag].append(best)
+    tags = [{"tag": tag} | summary(bests) for tag, bests in by_tag.items() if len(bests) >= 30]
+    tags.sort(key=lambda t: (-t["atteint_1000"], -t["publiees"]))
+    return {"global": summary([b for _, b in rows]), "par_tag": tags}
 
 
 def estimate_recent_n(db: sqlite3.Connection, window: list[str]) -> int:

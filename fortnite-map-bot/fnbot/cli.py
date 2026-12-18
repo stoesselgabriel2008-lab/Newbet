@@ -65,11 +65,40 @@ def cmd_island(args) -> int:
     return 0
 
 
+def cmd_export(args) -> int:
+    from . import history
+
+    db = store.connect(args.db)
+    for p in history.export(db, Path(args.history), min_players=args.export_min_players):
+        print(p)
+    return 0
+
+
+def cmd_restore(args) -> int:
+    from . import history
+
+    db = store.connect(args.db)
+    if not store.get_meta(db, "catalog_synced"):
+        collect.sync_catalog(db, EpicClient(rate=args.rate))
+    history.restore(db, Path(args.history))
+    return 0
+
+
 def cmd_run(args) -> int:
-    """Routine quotidienne : catalogue + îles actives + rapport."""
-    args.sync, args.mode, args.limit = True, "active", None
+    """Routine quotidienne : (restauration) + catalogue + îles actives + rapport + sauvegarde."""
+    from . import history
+
+    db = store.connect(args.db)
+    collect.sync_catalog(db, EpicClient(rate=args.rate))
+    hist = Path(args.history)
+    if not db.execute("SELECT 1 FROM metrics_daily LIMIT 1").fetchone() and any(hist.glob("*.csv.gz")):
+        history.restore(db, hist)  # base vide (machine neuve) : on repart de l'historique versionné
+    db.close()
+    args.sync, args.mode, args.limit = False, "active", None
     cmd_scan(args)
-    return cmd_report(args)
+    code = cmd_report(args)
+    cmd_export(args)
+    return code
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,6 +110,10 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--rate", type=float, default=20.0, help="requêtes par seconde (défaut 20)")
         sp.add_argument("--dormant-budget", type=int, default=30000, help="îles dormantes re-vérifiées par passage")
         sp.add_argument("--max-minutes", type=float, default=None, help="arrêt propre après N minutes")
+
+    def common_history(sp):
+        sp.add_argument("--history", default=str(ROOT / "history"), help="dossier de sauvegarde versionnable")
+        sp.add_argument("--export-min-players", type=int, default=20, help="îles sauvegardées : ≥ N joueurs sur un jour")
 
     def common_report(sp):
         sp.add_argument("--days", type=int, default=7, help="fenêtre d'analyse en jours")
@@ -115,9 +148,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("code")
     sp.set_defaults(fn=cmd_island)
 
-    sp = sub.add_parser("run", help="routine quotidienne : sync + scan actif + rapport")
+    sp = sub.add_parser("export", help="sauvegarde l'historique dans history/ (à versionner)")
+    common_history(sp)
+    sp.set_defaults(fn=cmd_export)
+
+    sp = sub.add_parser("restore", help="reconstruit la base depuis history/ (machine neuve)")
+    common_history(sp)
+    sp.add_argument("--rate", type=float, default=20.0)
+    sp.set_defaults(fn=cmd_restore)
+
+    sp = sub.add_parser("run", help="routine quotidienne : sync + scan actif + rapport + sauvegarde")
     common_scan(sp)
     common_report(sp)
+    common_history(sp)
     sp.add_argument("--top", type=int, default=100)
     sp.set_defaults(fn=cmd_run)
     return p

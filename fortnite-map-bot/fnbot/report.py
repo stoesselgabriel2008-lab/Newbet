@@ -174,6 +174,21 @@ def render(market: Market, top: int = 100) -> str:
         add("_Aucune pour l'instant (il faut au moins 3 jours de fenêtre)._")
     add("")
 
+    co = market.cohort
+    if co.get("global", {}).get("publiees"):
+        g = co["global"]
+        add("### Taux de réussite réel d'une île neuve")
+        add("")
+        add(f"Sur les **{big(g['publiees'])} îles publiées pendant la fenêtre** : {pct(g['atteint_100'])} ont dépassé 100 joueurs sur leur "
+            f"meilleur jour, **{pct(g['atteint_1000'], 1)} ont dépassé 1 000** et **{pct(g['atteint_10000'], 1)} ont dépassé 10 000**. "
+            "Par tag (30 publications minimum) :")
+        add("")
+        add(table(
+            ["Tag", "Publiées", "≥ 100 joueurs", "≥ 1 000 joueurs", "≥ 10 000 joueurs"],
+            [[f"**{t['tag']}**", str(t["publiees"]), pct(t["atteint_100"]), pct(t["atteint_1000"], 1), pct(t["atteint_10000"], 1)]
+             for t in co["par_tag"][:30]]))
+        add("")
+
     # ---------------------------------------------------------------- fusées
     risers = [i for i in market.risers if i.players >= 1000][:30]
     add("## 4. En forte hausse")
@@ -300,6 +315,7 @@ def to_json(market: Market, top: int = 100) -> dict:
         "genres": [group(g) for g in market.tags],
         "combinaisons_de_tags": [group(g) for g in market.tag_pairs[:60]],
         "mots_cles": [group(g) for g in market.keywords[:150]],
+        "taux_de_reussite_des_publications_recentes": market.cohort,
         "style_titres": market.title_style,
     }
 

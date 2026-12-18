@@ -68,6 +68,20 @@ python -m fnbot brief --count 3 --prompt-only
 
 Les rapports vont dans `reports/` (`latest.md`, `latest.json`, un fichier daté), les dossiers dans `briefs/`, la base dans `data/fnbot.sqlite` (non versionnée).
 
+### Garder l'historique d'une machine à l'autre
+
+La base n'est pas versionnée et l'API ne garde que 7 jours. `run` écrit donc à chaque passage une sauvegarde compacte dans `history/` (un petit CSV compressé par jour, îles ≥ 20 joueurs) : **versionnez ce dossier**. Sur une machine neuve (session cloud, autre PC), `run` détecte la base vide et repart de `history/` au lieu de refaire le scan complet.
+
+À la main :
+
+```bash
+python -m fnbot export
+```
+
+```bash
+python -m fnbot restore
+```
+
 ### Connexion à l'API Claude (pour `brief`)
 
 Le plus simple, sur votre machine : la connexion par navigateur (compte Claude Console, distinct de claude.ai).
@@ -141,5 +155,6 @@ python -m unittest discover -s tests -v
 | `fnbot/collect.py` | Synchro du catalogue, sélection des îles à relever, relevé parallèle |
 | `fnbot/analyze.py` | Classements, lancements, croissance, genres, mots-clés, repères |
 | `fnbot/report.py` | Rapport Markdown + export JSON |
+| `fnbot/history.py` | Sauvegarde / restauration de l'historique (versionnable) |
 | `fnbot/design.py` | Choix des opportunités, prompt, appel à Claude |
 | `fnbot/cli.py` | Commandes |
