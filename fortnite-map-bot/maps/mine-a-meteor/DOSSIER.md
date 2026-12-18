@@ -7,7 +7,7 @@ _Première map conçue à partir du rapport de tendances du 11 au 17 décembre 2
 - **Le jeu** : des météorites s'écrasent dans un cratère. On court les miner à la pioche, on rapporte le minerai à sa base, on améliore son équipement, et chaque météorite brisée livre un cœur à collectionner qui rapporte ensuite des pièces tout seul.
 - **Pourquoi ce genre** : Simulation & Tycoon pèse 22 % du temps de jeu de tout Fortnite créatif avec seulement 8 656 îles au catalogue (le genre Shooter en a 132 829 pour 34 %). C'est le genre où les joueurs restent le plus longtemps : 77 minutes par joueur, 33 % de rétention à 7 jours.
 - **Pourquoi ce thème** : 576 îles du genre ont été publiées cette semaine, surtout sur les mêmes thèmes (œufs, animaux, « steal »). Le thème météorite compte 46 îles en tout au catalogue, aucune active, aucune publiée cette semaine. « Mine a Meteor » n'existe pas.
-- **Ce qui est livré** : ce dossier, et le code Verse des systèmes de jeu (`verse/`, 690 lignes). La map elle-même reste à construire dans UEFN.
+- **Ce qui est livré** : ce dossier, et le code Verse des systèmes de jeu (`verse/`, 690 lignes). La map elle-même reste à construire dans UEFN ; une bonne partie peut être confiée à Claude dans l'éditeur (voir `CONSTRUIRE-AVEC-CLAUDE.md`).
 - **Les chances, sans fard** : 1,9 % des premières îles d'un créateur dépassent 1 000 joueurs sur leur meilleur jour, 0,3 % dépassent 10 000. Ce dossier vise à mettre toutes les chances du bon côté, pas à promettre un top 10.
 
 ## 1. Pitch
@@ -212,7 +212,7 @@ Deux fichiers dans `verse/`, à déposer dans le dossier Verse du projet UEFN :
 - Il n'a **pas été compilé** : je n'ai pas accès à UEFN. Attendez-vous à une série d'erreurs de compilation à corriger. La logique est complète ; ce sont des détails de syntaxe ou de signature qui casseront.
 - Vérifié dans la référence Verse d'Epic : l'existence de `HarvestingEvent`, `DamagedEvent`, `HideProps`, `ShowProps`, `RestoreHealth`, `RestockResources` (Prop Manipulator), `InteractedWithEvent` et `SetInteractionText` (Button), `AgentEntersEvent` (Mutator Zone), `Restart` (VFX Spawner), les champs de `canvas_slot`, les règles des classes persistantes, `GetSecondsSinceEpoch`.
 - Non vérifié : les paramètres exacts des deux surcharges de `hud_message_device.Show` (marquées « À VÉRIFIER »), et la syntaxe de quelques constructions (constructeur délégué dans un `case`, itération d'une table avec filtre).
-- En cas d'erreur, collez le message dans Claude avec la ligne concernée : la correction est en général immédiate.
+- Le plus simple pour corriger : faire tourner Claude Code dans UEFN, qui compile et corrige lui-même (voir `CONSTRUIRE-AVEC-CLAUDE.md`). Sinon, collez le message d'erreur dans Claude avec la ligne concernée.
 
 **Limite à connaître** : une classe persistante ne se modifie plus librement après publication. On peut ajouter des champs avec valeur par défaut, jamais en retirer ni en changer le type, sous peine d'effacer les sauvegardes de tous les joueurs.
 

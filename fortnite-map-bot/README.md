@@ -106,7 +106,7 @@ Le générateur utilise `claude-opus-5-5` avec réflexion adaptative, en streami
 
 ## Première map conçue avec le bot
 
-[`maps/mine-a-meteor/`](maps/mine-a-meteor/DOSSIER.md) : un simulateur de minage de météorites, choisi d'après le rapport du 11 au 17 décembre 2026. Le dossier explique le choix chiffres à l'appui, détaille la boucle de jeu, l'économie, le plan de construction UEFN et le lancement ; le dossier `verse/` contient le code des systèmes de jeu (non compilé, à valider dans UEFN).
+[`maps/mine-a-meteor/`](maps/mine-a-meteor/DOSSIER.md) : un simulateur de minage de météorites, choisi d'après le rapport du 11 au 17 décembre 2026. Le dossier explique le choix chiffres à l'appui, détaille la boucle de jeu, l'économie, le plan de construction UEFN et le lancement ; le dossier `verse/` contient le code des systèmes de jeu (non compilé, à valider dans UEFN), et `CONSTRUIRE-AVEC-CLAUDE.md` explique comment faire compiler ce code et placer les devices par Claude, directement dans l'éditeur.
 
 ## Lire le rapport
 
@@ -134,7 +134,7 @@ Le générateur utilise `claude-opus-5-5` avec réflexion adaptative, en streami
 ## Ce que le bot ne fait pas, et pourquoi
 
 - **Il ne clone pas d'île.** Copier l'île, le titre, la description ou la miniature d'un autre créateur enfreint les [Fortnite Developer Rules](https://legal.epicgames.com/fortnite/developer-rules) (règle 1.6) : l'île est retirée et ne paie rien. Les mécaniques et les genres, eux, ne sont à personne : le bot identifie ce qui retient les joueurs et fait concevoir une île nouvelle qui s'en sert autrement.
-- **Il ne construit pas la map à votre place.** Une île se fabrique dans UEFN (Windows) : assets, placement des devices, compilation Verse, tests, publication. Le bot livre le plan, les réglages et le code ; la construction reste manuelle. Le code Verse généré n'est pas compilé par le bot : attendez-vous à corriger des erreurs dans UEFN.
+- **Il ne construit pas la map lui-même.** Le bot livre le plan, les réglages et le code Verse, non compilé. La construction se fait dans UEFN, mais plus forcément à la main : depuis la version 44.00, Claude Code peut tourner dans l'éditeur, y compiler le Verse, placer les devices et lancer des sessions de test. La marche à suivre est dans [`maps/mine-a-meteor/CONSTRUIRE-AVEC-CLAUDE.md`](maps/mine-a-meteor/CONSTRUIRE-AVEC-CLAUDE.md). Le terrain, les visuels, la publication et le jugement sur le plaisir de jeu restent à votre charge.
 - **Il ne garantit aucun classement.** Le top 10 capte l'essentiel du temps de jeu et la miniature, la qualité d'exécution et le hasard de Découvrir comptent autant que le concept.
 
 ## Règles d'Epic à connaître
