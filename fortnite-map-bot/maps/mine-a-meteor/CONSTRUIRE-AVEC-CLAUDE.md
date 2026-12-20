@@ -47,6 +47,7 @@ Ensuite, dans UEFN :
 
 ## Je ne trouve pas les réglages
 
+0. **Ouvrez d'abord un projet.** L'écran d'accueil d'UEFN (Nouveau projet, Mes projets, Actualités…) n'a pas de menu de préférences : les réglages n'apparaissent qu'une fois l'éditeur ouvert sur une île. En français, le menu s'appelle **Modifier > Préférences de l'éditeur**.
 1. **Utilisez la recherche des préférences.** Dans **Edit > Editor Preferences**, la fenêtre a un champ de recherche en haut. Tapez `External Agent`, puis `Model Context Protocol`, puis `Unreal Assistant`. C'est plus fiable que de parcourir les catégories.
 2. **Rien ne s'affiche ?** UEFN n'est sans doute pas à jour : ces réglages n'existent que depuis la version 44.00 (5 décembre 2026). Fermez UEFN, laissez le lanceur Epic Games installer la mise à jour, rouvrez.
 3. **Toujours rien après la mise à jour ?** La fonction n'est pas ouverte à votre compte. Le plan B reste valable : collez le code et les messages d'erreur dans Claude, qui les corrige, et placez les devices à la main en suivant la partie 7 de `DOSSIER.md`.
