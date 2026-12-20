@@ -209,10 +209,10 @@ Deux fichiers dans `verse/`, à déposer dans le dossier Verse du projet UEFN :
 
 **État du code, précisément** :
 
-- Il n'a **pas été compilé** : je n'ai pas accès à UEFN. Attendez-vous à une série d'erreurs de compilation à corriger. La logique est complète ; ce sont des détails de syntaxe ou de signature qui casseront.
+- **Il compile** (20 décembre 2026, UEFN 44.00, 0 erreur, 0 avertissement). Une seule correction a été nécessaire : dans un bloc `meteor_save:`, les champs modifiés doivent être écrits avant l'appel `MakeMeteorSave<constructor>(Save)` (erreur 3690). Les deux surcharges de `hud_message_device.Show` marquées « À VÉRIFIER » existent bien.
+- **Il n'a pas encore tourné en jeu.** Le point à vérifier en premier : qu'un champ donné avant l'appel au constructeur n'est pas écrasé par la copie de la sauvegarde. Si c'était le cas, les pièces n'augmenteraient jamais. Le test est simple : vendre du minerai et regarder si le compteur de pièces monte.
 - Vérifié dans la référence Verse d'Epic : l'existence de `HarvestingEvent`, `DamagedEvent`, `HideProps`, `ShowProps`, `RestoreHealth`, `RestockResources` (Prop Manipulator), `InteractedWithEvent` et `SetInteractionText` (Button), `AgentEntersEvent` (Mutator Zone), `Restart` (VFX Spawner), les champs de `canvas_slot`, les règles des classes persistantes, `GetSecondsSinceEpoch`.
-- Non vérifié : les paramètres exacts des deux surcharges de `hud_message_device.Show` (marquées « À VÉRIFIER »), et la syntaxe de quelques constructions (constructeur délégué dans un `case`, itération d'une table avec filtre).
-- Le plus simple pour corriger : faire tourner Claude Code dans UEFN, qui compile et corrige lui-même (voir `CONSTRUIRE-AVEC-CLAUDE.md`). Sinon, collez le message d'erreur dans Claude avec la ligne concernée.
+- En cas d'erreur, le plus simple est de faire tourner Claude Code dans UEFN, qui compile et corrige lui-même (voir `CONSTRUIRE-AVEC-CLAUDE.md`).
 
 **Limite à connaître** : une classe persistante ne se modifie plus librement après publication. On peut ajouter des champs avec valeur par défaut, jamais en retirer ni en changer le type, sous peine d'effacer les sauvegardes de tous les joueurs.
 

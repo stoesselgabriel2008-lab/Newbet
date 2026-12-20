@@ -76,11 +76,35 @@ Ensuite compile le Verse du projet. Corrige les erreurs une par une jusqu'à ce 
 
 **2. Le prototype (l'étape qui décide de tout)**
 
-> Je veux vérifier qu'un coup de pioche sur un rocher déclenche `HarvestingEvent`. Place un rocher de galerie qui donne de la pierre, un Prop Manipulator dont la zone ne couvre que ce rocher, une prop sphère qui servira de boule de feu, un VFX Spawner et un Audio Player. Place aussi un Teleporter, une Mutator Zone, un Billboard et cinq Buttons pour une base. Place un device `meteor_game` et remplis `Sites[0]` et `Plots[0]` avec ces éléments, plus un HUD Message device pour `Toast`. Montre-moi le plan avant d'agir.
+Avant cette étape, enregistrez le projet (**Fichier > Tout enregistrer**) : c'est la première fois que Claude modifie le niveau.
 
-Lancez ensuite la session, tapez sur la météorite, puis :
+```
+Prépare un prototype pour tester le jeu avec un seul site d'impact et une seule base, regroupés près du point d'apparition des joueurs.
+- Site d'impact : un rocher de la galerie qui donne de la pierre quand on le frappe à la pioche ; un Prop Manipulator dont la zone ne couvre que ce rocher (rocher récoltable, santé maximale) ; une petite sphère qui servira de boule de feu ; un VFX Spawner réglé sur un effet ponctuel ; un Audio Player.
+- Base, à une vingtaine de mètres du rocher : un Teleporter (point d'arrivée) ; une Mutator Zone d'environ 3 × 3 m au sol (la raffinerie) ; un Billboard ; quatre Buttons alignés pour les améliorations et un cinquième pour la renaissance.
+- Un HUD Message device, et un Player Spawn Pad s'il n'y en a pas.
+- Un device meteor_game : remplis Sites[0] et Plots[0] avec ces éléments, Toast avec le HUD Message device. Les tableaux Tier1Props, Tier2Props et Tier3Props peuvent rester vides.
+Montre-moi le plan avant d'agir, puis vérifie qu'aucun champ de meteor_game n'est resté vide et que le Verse compile toujours.
+```
 
-> Lis le journal de la session. Le minerai est-il ajouté à chaque coup ? Si `HarvestingEvent` ne se déclenche pas, dis-moi quel réglage du Prop Manipulator ou de l'île l'empêche, puis essaie avec `DamagedEvent`.
+Lancez ensuite la session (vous pouvez le demander à Claude) et jouez :
+
+1. Une météorite doit tomber près de vous dans les secondes qui suivent l'arrivée.
+2. Frappez-la à la pioche : la ligne « Sac » en haut à gauche doit augmenter à chaque coup.
+3. Entrez dans la zone de la raffinerie : la ligne « Pièces » doit augmenter, et le sac revenir à 0.
+4. Achetez une amélioration avec un des boutons : son prix doit changer.
+
+Si l'étape 2 échoue, le coup de pioche n'est pas détecté :
+
+```
+Le compteur « Sac » ne bouge pas quand je frappe la météorite. Vérifie les réglages du Prop Manipulator et de l'île qui empêchent HarvestingEvent de se déclencher. Si rien ne marche, branche aussi DamagedEvent sur la même fonction HitMeteor et recompile.
+```
+
+Si l'étape 3 échoue (sac vidé mais pièces inchangées), les sauvegardes ne prennent pas en compte les modifications :
+
+```
+Quand je vends, le sac se vide mais les pièces ne montent pas. Vérifie si, dans les blocs meteor_save: de meteor_game.verse, l'appel MakeMeteorSave<constructor>(Save) écrase les champs donnés avant lui. Si c'est le cas, remplace ce constructeur par une fonction qui copie la sauvegarde champ par champ avec les nouvelles valeurs, puis recompile.
+```
 
 **3. Une base complète**
 

@@ -207,8 +207,8 @@ meteor_game<public> := class(creative_device):
                 set Session.Vault += Earned
                 Notify(Player, "Pendant ton absence, ta collection a rapporté {Short(ToCoins(Earned))} pièces. Passe à ta base !")
         Stamped := meteor_save:
-            MakeMeteorSave<constructor>(Save)
             LastSeen := Now
+            MakeMeteorSave<constructor>(Save)
         PutSave(Player, Stamped)
 
     # Toutes les 10 secondes, la collection de chaque joueur présent remplit son coffre.
@@ -226,8 +226,8 @@ meteor_game<public> := class(creative_device):
                 # Une fois par minute, on note l'heure : c'est la base du calcul des gains hors ligne.
                 if (Mod[Tick, 6] = 0):
                     Stamped := meteor_save:
-                        MakeMeteorSave<constructor>(Save)
                         LastSeen := NowSeconds()
+                        MakeMeteorSave<constructor>(Save)
                     PutSave(Player, Stamped)
 
     GiveDailyReward(Player:player):void =
@@ -237,10 +237,10 @@ meteor_game<public> := class(creative_device):
             NewStreak := if (Today = Save.LastRewardDay + 1) then Min(Save.Streak + 1, 7) else 1
             Reward := ToCoins(DailyBaseReward * NewStreak * RebirthMultiplier(Save.Rebirths))
             NewSave := meteor_save:
-                MakeMeteorSave<constructor>(Save)
                 Coins := Save.Coins + Reward
                 LastRewardDay := Today
                 Streak := NewStreak
+                MakeMeteorSave<constructor>(Save)
             PutSave(Player, NewSave)
             Notify(Player, "Jour {NewStreak}/7 : +{Short(Reward)} pièces. Reviens demain pour plus !")
 
@@ -314,10 +314,10 @@ meteor_game<public> := class(creative_device):
             VariantBonus:float = if (Variant = 2) then 25.0 else if (Variant = 1) then 5.0 else 1.0
             Bonus := ToCoins(CoreBonus(State.Tier) * RebirthMultiplier(Save.Rebirths) * VariantBonus)
             NewSave := meteor_save:
-                MakeMeteorSave<constructor>(Save)
                 Coins := Save.Coins + Bonus
                 TotalEarned := Save.TotalEarned + Bonus
                 CoreCounts := WithCore(Save.CoreCounts, CoreId)
+                MakeMeteorSave<constructor>(Save)
             PutSave(Player, NewSave)
             if (IsNew?):
                 Notify(Player, "NOUVEAU au codex : {CoreName(CoreId)} ! +{Short(Bonus)}")
@@ -368,9 +368,9 @@ meteor_game<public> := class(creative_device):
                 set Session.BagValue = 0
                 set Session.Vault = 0.0
                 NewSave := meteor_save:
-                    MakeMeteorSave<constructor>(Save)
                     Coins := Save.Coins + Sold + Collected
                     TotalEarned := Save.TotalEarned + Sold + Collected
+                    MakeMeteorSave<constructor>(Save)
                 PutSave(Player, NewSave)
                 Notify(Player, "Minerai : +{Short(Sold)}   Coffre : +{Short(Collected)}")
                 Refresh(Player)
@@ -388,21 +388,21 @@ meteor_game<public> := class(creative_device):
             else:
                 NewSave := case (Kind):
                     upgrade_kind.Pick => meteor_save:
-                        MakeMeteorSave<constructor>(Save)
                         Coins := Save.Coins - Cost
                         PickLevel := Save.PickLevel + 1
-                    upgrade_kind.Bag => meteor_save:
                         MakeMeteorSave<constructor>(Save)
+                    upgrade_kind.Bag => meteor_save:
                         Coins := Save.Coins - Cost
                         BagLevel := Save.BagLevel + 1
-                    upgrade_kind.Luck => meteor_save:
                         MakeMeteorSave<constructor>(Save)
+                    upgrade_kind.Luck => meteor_save:
                         Coins := Save.Coins - Cost
                         LuckLevel := Save.LuckLevel + 1
-                    upgrade_kind.Refinery => meteor_save:
                         MakeMeteorSave<constructor>(Save)
+                    upgrade_kind.Refinery => meteor_save:
                         Coins := Save.Coins - Cost
                         RefineryLevel := Save.RefineryLevel + 1
+                        MakeMeteorSave<constructor>(Save)
                 PutSave(Player, NewSave)
                 Refresh(Player)
 
@@ -415,13 +415,13 @@ meteor_game<public> := class(creative_device):
             else:
                 # On garde le codex, la série quotidienne et le total gagné ; le reste repart de zéro.
                 NewSave := meteor_save:
-                    MakeMeteorSave<constructor>(Save)
                     Coins := 0
                     PickLevel := 0
                     BagLevel := 0
                     LuckLevel := 0
                     RefineryLevel := 0
                     Rebirths := Save.Rebirths + 1
+                    MakeMeteorSave<constructor>(Save)
                 PutSave(Player, NewSave)
                 set Session.Bag = 0
                 set Session.BagValue = 0
