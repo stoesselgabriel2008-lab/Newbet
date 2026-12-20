@@ -45,6 +45,13 @@ Ensuite, dans UEFN :
 3. Choisir **Claude Code** dans la liste, cocher **Use External Agent**, puis **Allow**.
 4. Ouvrir le panneau : **Window > Unreal Assistant**.
 
+## Je ne trouve pas les réglages
+
+1. **Utilisez la recherche des préférences.** Dans **Edit > Editor Preferences**, la fenêtre a un champ de recherche en haut. Tapez `External Agent`, puis `Model Context Protocol`, puis `Unreal Assistant`. C'est plus fiable que de parcourir les catégories.
+2. **Rien ne s'affiche ?** UEFN n'est sans doute pas à jour : ces réglages n'existent que depuis la version 44.00 (5 décembre 2026). Fermez UEFN, laissez le lanceur Epic Games installer la mise à jour, rouvrez.
+3. **Toujours rien après la mise à jour ?** La fonction n'est pas ouverte à votre compte. Le plan B reste valable : collez le code et les messages d'erreur dans Claude, qui les corrige, et placez les devices à la main en suivant la partie 7 de `DOSSIER.md`.
+4. **Le réglage est là mais « Claude Code » est grisé** : l'adaptateur n'est pas trouvé. Refaites l'installation `npm` dans un terminal **non administrateur**, avec le compte Windows qui lance UEFN, puis redémarrez l'éditeur.
+
 ## Avant de le laisser agir
 
 - Activez Unreal Revision Control et enregistrez un point de sauvegarde : c'est le seul moyen d'annuler proprement ce qu'un agent a fait.
