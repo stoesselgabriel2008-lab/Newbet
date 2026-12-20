@@ -60,11 +60,19 @@ Ensuite, dans UEFN :
 
 ## Les demandes, dans l'ordre
 
-Récupérez d'abord `meteor_save.verse` et `meteor_game.verse` (dossier `verse/` de ce dépôt) sur le PC. Puis, une demande à la fois :
+Passez le sélecteur de permissions du panneau de **Auto** à **Plan** pour la première demande : Claude présente ce qu'il va faire, vous validez. Dans le panneau, **Entrée** ajoute une ligne ; on envoie avec la flèche.
 
 **1. Compiler le code**
 
-> Ajoute au projet les deux fichiers Verse que voici : [coller le contenu, ou donner le chemin du dossier]. Compile. Corrige les erreurs une par une jusqu'à ce que la compilation passe, sans changer la logique du jeu ni les valeurs d'équilibrage. À la fin, liste chaque ligne que tu as modifiée et pourquoi.
+Les deux fichiers sont téléchargeables directement depuis le dépôt public, Claude les récupère lui-même :
+
+```
+Télécharge ces deux fichiers Verse et ajoute-les au projet, dans son dossier Verse :
+https://raw.githubusercontent.com/stoesselgabriel2008-lab/Newbet/claude/determined-newton-5lm69w/fortnite-map-bot/maps/mine-a-meteor/verse/meteor_save.verse
+https://raw.githubusercontent.com/stoesselgabriel2008-lab/Newbet/claude/determined-newton-5lm69w/fortnite-map-bot/maps/mine-a-meteor/verse/meteor_game.verse
+
+Ensuite compile le Verse du projet. Corrige les erreurs une par une jusqu'à ce que la compilation passe, sans changer la logique du jeu ni les valeurs d'équilibrage. Ne place encore aucun device dans le niveau. À la fin, liste chaque ligne que tu as modifiée et pourquoi.
+```
 
 **2. Le prototype (l'étape qui décide de tout)**
 
