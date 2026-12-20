@@ -118,6 +118,44 @@ Quand je vends, le sac se vide mais les pièces ne montent pas. Vérifie si, dan
 
 > Lance une session et contrôle dans le journal : chute des météorites toutes les 5 secondes, vente à la raffinerie, achat d'une amélioration, pluie de météores au bout de 4 minutes, sauvegarde rechargée après redémarrage de la session. Liste ce qui ne marche pas.
 
+**6. Tout le reste, en une seule fois**
+
+Une fois la map construite, cette demande laisse Claude ajouter seul toutes les fonctionnalités et la finition, sans s'arrêter pour demander. Gardez le mode **Auto** (pas « Bypass permissions »). Comptez plusieurs heures et une bonne part de votre quota Claude.
+
+```
+Tu as carte blanche, et je ne veux pas que tu t'arrêtes pour me demander mon avis : décide toi-même et va jusqu'au bout. Objectif : faire de MINE A METEOR la meilleure île tycoon possible, au niveau de celles qui dominent le classement Fortnite. Belle, fluide, simple à comprendre en dix secondes, sans bug, et qu'on ait envie d'y revenir tous les jours.
+
+Ce que disent les données sur les leaders du genre (STEAL THE BRAINROT, GROW THE BRAINROT, SOUL LINK, MONSTER COLLECTION) : les joueurs y restent 2 à 3 heures par jour et plus de la moitié reviennent une semaine après. Ils ont tous une collection, une progression longue et visible, et d'autres joueurs autour. Les îles qui retombent en deux jours ont une bonne idée mais rien qui fasse revenir. Le dossier de conception détaille tout ça :
+https://raw.githubusercontent.com/stoesselgabriel2008-lab/Newbet/claude/determined-newton-5lm69w/fortnite-map-bot/maps/mine-a-meteor/DOSSIER.md
+
+Méthode :
+1. Commence par lancer une session et vérifier dans le journal que le jeu démarre sans erreur. Puis mets-toi à la place d'un joueur qui arrive pour la première fois : écris ses 10 premières minutes, sa première heure et son retour le lendemain, et note tout ce qui pourrait le perdre, l'ennuyer ou le frustrer.
+2. Dresse ta liste de fonctionnalités, classée par impact sur le temps de jeu et le retour des joueurs, et réalise-la en entier, dans l'ordre. Tu peux ajouter tout ce qui rend le jeu meilleur : modes, événements, objectifs, améliorations, décors, effets. Une fonctionnalité qui ne marche pas parfaitement ne reste pas : mieux vaut moins de choses qui fonctionnent que beaucoup de choses fragiles.
+3. Tiens un journal de travail dans un fichier JOURNAL.md à la racine du projet : ce qui est fait, ce qui reste, les décisions prises. Si tu es interrompu, reprends à partir de ce fichier.
+
+À inclure au minimum, en plus de tes propres idées :
+- Paramètres de l'île de la partie 7 du dossier : 12 joueurs, pioche seule, pas de construction, pas de dégâts de chute, réapparition immédiate, boutons à 0,3 s. Les fissures de lave ne doivent pas blesser.
+- Premiers pas guidés à l'écran, puis plus rien qui gêne un joueur qui a compris.
+- Retour sonore et visuel à chaque coup, vente, achat, renaissance ; message clair quand le sac est plein.
+- Météorites visibles de loin, repère spécial pour les rares.
+- Collection exposée dans chaque base (socles et panneau « Collection 7/24 »).
+- Classement du serveur au centre, et défis du jour sauvegardés.
+- Pluie de météores spectaculaire (ciel, musique, compte à rebours).
+- Envisage le vol de cœurs décrit dans la partie 10 du dossier : le vol est la mécanique de l'île n°1 du genre.
+- Robustesse : déconnexion et retour, 13e joueur, deux joueurs sur la même météorite, aucun accès aux boutons d'une autre base.
+
+Règles qui ne se discutent pas :
+- Après chaque fonctionnalité : compile, sauvegarde. Si tu n'arrives pas à faire compiler une fonctionnalité, retire-la plutôt que de laisser le projet cassé.
+- Vérifie les noms et signatures des API dans Fortnite.digest.verse plutôt que de les deviner. Relis les positions de tout ce que tu places : rien d'enterré, rien qui flotte.
+- Ajoute des messages Print dans le journal sur chaque événement clé, pour diagnostiquer quand je teste.
+- Sauvegarde des joueurs compatible : n'ajoute que des champs avec une valeur par défaut. Tu peux rééquilibrer si c'est mieux pour le jeu, mais explique pourquoi dans JOURNAL.md.
+- Rien de payant, aucun tirage au sort contre de l'argent réel, rien qui récompense un joueur inactif, aucune marque ni personnage sous licence, aucune tenue imposée au joueur.
+- Fluide à 12 joueurs : surveille la mémoire et le nombre d'éléments.
+- Ne publie rien et ne touche qu'à ce projet.
+
+À la fin, et seulement à la fin : ce qui est fait, ce que tu as retiré et pourquoi, et la liste complète des tests à faire en jeu, dans l'ordre, chacun en deux minutes maximum.
+```
+
 ## Problèmes connus (signalés par Epic)
 
 - **Coordonnées** : les outils Python comptent en XYZ, UEFN en « gauche, haut, avant ». Les positions données par l'agent peuvent être fausses : vérifiez à l'œil où il a posé les objets.
